@@ -6,13 +6,14 @@
  * ### 处理场景
  * 1. 升级到月付计划：MONTHLY_INCLUDED + 旧 included 桶保留至当前周期末 + (WELCOME 首次付费) + 开启增量扫描
  * 2. 升级到年付计划：ANNUAL_INCLUDED + 旧 included 桶保留至当前周期末 + (WELCOME 首次付费) + 开启增量扫描
- * 3. 降级回 Free：关闭增量扫描 + 旧付费 included 桶保留至当前周期末 + 补发当月 FREE_MONTHLY_INCLUDED（如不存在）
+ * 3. 降级回 Free：关闭增量扫描 + 旧付费 included 桶保留至原到期（不作延期处理）+ 补发当月 FREE_MONTHLY_INCLUDED（如不存在）
  *
  * ### 幂等保证
  * - 所有 bucket 发放通过 grantCreditBucket 的唯一约束 (shopId + bucketType + cycleKey) 实现幂等
  * - 首次付费欢迎额度通过 shop.firstPaidBonusGrantedAt + bucket 唯一约束双重保障
- * - 旧付费 included 桶仅设置 expiresAt 保留至周期末（不翻转 status、不写 EXPIRE ledger），
- *   二次执行时旧桶已有 expiresAt 不再匹配
+ * - 旧付费 included 桶仅设置 expiresAt（延至新周期末），不翻转 status、不写 EXPIRE ledger；
+ *   已到期或已晚于周期末的桶不重复命中，保证幂等
+ * - 降级 Free 时旧付费 included 桶保持原 expiresAt，不做保留/延期
  * - 重复调用仅返回已存在的 bucket，不产生重复数据
  *
  * ### 调用时机
@@ -31,7 +32,6 @@ import type { BillingInterval, PlanKey } from './billing.types.js';
 import {
   getIncludedCredits,
   getFreeCycleKey,
-  getPlanConfig,
   getPaidWelcomeCredits,
 } from './plan-config.js';
 import {
@@ -89,9 +89,8 @@ export interface ApplySubscriptionChangeResult {
 // 旧 included 桶保留至周期末
 // ----------------------------------------------------------------------------
 
-/** included family 全量类型 */
-const INCLUDED_FAMILY_BUCKET_TYPES: readonly CreditBucketType[] = [
-  'FREE_MONTHLY_INCLUDED',
+/** 付费 included 桶类型（不含 FREE：Free 桶保持自然月到期，不参与保留延期） */
+const PAID_INCLUDED_BUCKET_TYPES: readonly CreditBucketType[] = [
   'MONTHLY_INCLUDED',
   'ANNUAL_INCLUDED',
 ];
@@ -110,13 +109,13 @@ interface DeferIncludedBucketsParams {
 }
 
 /**
- * 将候选 included 类型下 ACTIVE 且未设置过期时间的旧桶保留至当前周期末。
+ * 将候选 included 类型下 ACTIVE 且到期时间早于 deferTo 的旧桶保留至当前周期末。
  *
  * 与"立即作废"不同：本操作只设置 expiresAt，不翻转 status、不写 EXPIRE ledger，
  * 桶内剩余额度在周期末前仍可正常消费（对齐 Shopify 降级/换套餐周期末生效语义）。
  *
- * 幂等：仅命中 expiresAt 为 null 的桶，二次执行时旧桶已有 expiresAt 不再匹配；
- * FREE_MONTHLY 桶自带下月初的 expiresAt，天然不会被命中。
+ * 幂等：命中条件为 expiresAt 为 null 或 expiresAt < deferTo，二次执行时旧桶
+ * expiresAt 已等于 deferTo 不再命中。
  *
  * @returns 被保留至周期末的 bucket ID 列表
  */
@@ -131,7 +130,9 @@ async function deferIncludedBuckets(
       shopId,
       status: 'ACTIVE',
       bucketType: { in: [...candidateTypes] },
-      expiresAt: null,
+      // 命中尚未设置过期时间，或到期时间早于目标保留截止时间的旧桶；
+      // 已晚于 deferTo 的桶（如当月 FREE_MONTHLY 到下月 1 日）不动。
+      OR: [{ expiresAt: null }, { expiresAt: { lt: deferTo } }],
       ...(keep
         ? { NOT: [{ bucketType: keep.bucketType, cycleKey: keep.cycleKey }] }
         : {}),
@@ -145,7 +146,7 @@ async function deferIncludedBuckets(
     where: {
       id: { in: staleBuckets.map((bucket) => bucket.id) },
       status: 'ACTIVE',
-      expiresAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { lt: deferTo } }],
     },
     data: { expiresAt: deferTo },
   });
@@ -316,7 +317,7 @@ async function applyUpgradeToPaid(
   await deferIncludedBuckets(
     {
       shopId,
-      candidateTypes: INCLUDED_FAMILY_BUCKET_TYPES,
+      candidateTypes: PAID_INCLUDED_BUCKET_TYPES,
       keep: { bucketType: includedBucketType, cycleKey: includedCycleKey },
       deferTo: upgradePeriodEnd,
       reason: `${planKey} ${interval} 计划切换，旧 included 额度保留至周期末`,
@@ -412,7 +413,7 @@ async function applyUpgradeToPaid(
  *
  * 1. 关闭增量扫描（incrementalScanEnabled = false）
  * 2. 补发当月 FREE_MONTHLY_INCLUDED(25)，如果不存在
- * 3. 旧付费计划的 included 桶（MONTHLY / ANNUAL_INCLUDED）保留至当前周期末
+ * 3. 旧付费 included 桶（MONTHLY / ANNUAL_INCLUDED）保持原到期，不做保留/延期
  * 4. 保留历史 WELCOME、OVERAGE_PACK（不删除）
  */
 async function applyDowngradeToFree(
@@ -452,19 +453,6 @@ async function applyDowngradeToFree(
       billingSubscriptionId: subscriptionId,
       source: 'downgrade-free',
       reason: `${freeCycleKey} Free 月配额补发（降级）`,
-    },
-    db,
-  );
-
-  // ---- 3. 旧付费计划的 included 桶保留至当前周期末 ----
-  const downgradePeriodEnd = await resolveSubscriptionPeriodEnd(db, subscriptionId, now);
-  await deferIncludedBuckets(
-    {
-      shopId,
-      candidateTypes: ['MONTHLY_INCLUDED', 'ANNUAL_INCLUDED'],
-      keep: null,
-      deferTo: downgradePeriodEnd,
-      reason: '降级到 Free，旧付费 included 额度保留至周期末',
     },
     db,
   );

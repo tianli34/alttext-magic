@@ -15,7 +15,6 @@ import {
   getInstallWelcomeCycleKey,
   getMonthlyCycleKey,
   getPaidWelcomeCredits,
-  getPaidWelcomeCycleKey,
   getPlanConfig,
   isPaidPlan,
   isValidBillingInterval,
@@ -101,15 +100,6 @@ describe('cycle_key 生成', () => {
 
   it('Free 月配额 cycle_key 格式为 FREE:YYYY-MM', () => {
     expect(getFreeCycleKey(anchor)).toBe('FREE:2026-03');
-  });
-
-  it('首次付费欢迎额度 cycle_key 按计划分级', () => {
-    expect(getPaidWelcomeCycleKey('STARTER')).toBe('PAID_WELCOME_STARTER');
-    expect(getPaidWelcomeCycleKey('MAX')).toBe('PAID_WELCOME_MAX');
-  });
-
-  it('FREE 无付费欢迎额度，应抛出异常', () => {
-    expect(() => getPaidWelcomeCycleKey('FREE')).toThrow(/FREE 计划无付费欢迎额度/);
   });
 
   it('安装欢迎额度 cycle_key 全局唯一', () => {

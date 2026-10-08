@@ -5,7 +5,6 @@
  */
 
 import type {
-  BillingInterval,
   InstallWelcomeConfig,
   OveragePackConfig,
   PaidWelcomeConfig,
@@ -25,10 +24,10 @@ export const INSTALL_WELCOME: InstallWelcomeConfig = {
 
 /** 首次付费欢迎额度（按计划分级，仅一次） */
 export const PAID_WELCOME_MAP: Readonly<Record<Exclude<PlanKey, 'FREE'>, PaidWelcomeConfig>> = {
-  STARTER: { credits: 200, cycleKeyTag: 'PAID_WELCOME_STARTER' },
-  GROWTH: { credits: 500, cycleKeyTag: 'PAID_WELCOME_GROWTH' },
-  PRO: { credits: 1000, cycleKeyTag: 'PAID_WELCOME_PRO' },
-  MAX: { credits: 3000, cycleKeyTag: 'PAID_WELCOME_MAX' },
+  STARTER: { credits: 200 },
+  GROWTH: { credits: 500 },
+  PRO: { credits: 1000 },
+  MAX: { credits: 3000 },
 } as const;
 
 // ============================================================================

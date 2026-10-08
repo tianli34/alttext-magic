@@ -12,7 +12,7 @@
  *   7. 参数校验：shopId 为空抛错
  *   8. 参数校验：subscriptionId 为空抛错
  *  11. 升级时旧计划 included 桶保留至当前周期末（defer：仅设 expiresAt，不置 EXPIRED）
- *  12. 降级 Free 时旧付费 included 桶保留至当前周期末（defer：仅设 expiresAt，不写 ledger）
+  *  12. 降级 Free 时旧付费 included 桶保持原到期（不 defer，不写 ledger）
  *
  * Usage: npx tsx tests/apply-subscription-change.server.test.ts
  */
@@ -804,9 +804,9 @@ async function run(): Promise<void> {
     assertTrue(!!findManyCall, 'defer 查询被调用');
     assertEqual(findManyCall!.data.status, 'ACTIVE', 'defer 查询仅命中 ACTIVE 桶');
     assertEqual(
-      findManyCall!.data.expiresAt,
-      null,
-      'defer 查询仅命中未设过期时间的桶',
+      JSON.stringify(findManyCall!.data.OR),
+      JSON.stringify([{ expiresAt: null }, { expiresAt: { lt: periodEnd } }]),
+      'defer 命中未设过期时间或到期早于周期末的桶',
     );
     assertTrue(!!findManyCall!.data.NOT, 'defer 查询排除本次发放的桶（keep）');
 
@@ -831,10 +831,10 @@ async function run(): Promise<void> {
   }
 
   // ------------------------------------------------------------------
-  // 12. 降级 Free 时旧付费 included 桶保留至当前周期末（defer，不作废）
+  // 12. 降级 Free 时旧付费 included 桶保持原到期（不 defer，不写 ledger）
   // ------------------------------------------------------------------
   {
-    console.log('12. 降级 Free 时旧付费 included 桶保留至周期末');
+    console.log('12. 降级 Free 时旧付费 included 桶保持原到期');
     const periodEnd = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000); // 8 天后，确保 > now
     const mock = createMockPrisma({
       firstPaidBonusGrantedAt: new Date('2026-01-01T00:00:00Z'),
@@ -863,36 +863,21 @@ async function run(): Promise<void> {
 
     assertTrue(result.freeMonthly!.created, 'freeMonthly bucket 已创建');
 
+    // 降级 Free 不再 defer 旧付费桶（保持原到期）
     const findManyCall = mock._calls.find(
       (c) => c.method === 'creditBucket.findMany[defer]',
     );
-    assertTrue(!!findManyCall, 'defer 查询被调用');
-    const candidateTypes = (findManyCall!.data.bucketType as { in: string[] }).in;
-    assertEqual(candidateTypes.length, 2, '降级仅 defer 两类付费 included 桶');
-    assertTrue(
-      candidateTypes.includes('MONTHLY_INCLUDED') &&
-        candidateTypes.includes('ANNUAL_INCLUDED'),
-      'defer 候选类型为 MONTHLY_INCLUDED / ANNUAL_INCLUDED（不含 FREE_MONTHLY）',
-    );
+    assertEqual(findManyCall, undefined, '降级不再查询 defer 候选桶');
 
     const updateManyCall = mock._calls.find(
       (c) => c.method === 'creditBucket.updateMany[defer]',
     );
-    assertTrue(!!updateManyCall, '旧付费桶 defer 更新被调用');
-    assertEqual(
-      (updateManyCall!.data.expiresAt as Date).getTime(),
-      periodEnd.getTime(),
-      '旧付费桶 expiresAt 设为订阅周期末',
-    );
-    assertTrue(
-      updateManyCall!.data.status === undefined,
-      'defer 不翻转 status（旧桶在周期末前仍可消费）',
-    );
+    assertEqual(updateManyCall, undefined, '降级不再 defer 更新旧付费桶');
 
     const expireLedger = mock._calls.find(
       (c) => c.method === 'tx.creditLedger.create[EXPIRE]',
     );
-    assertEqual(expireLedger, undefined, 'defer 不写 EXPIRE ledger');
+    assertEqual(expireLedger, undefined, '降级不写 EXPIRE ledger');
   }
 
   // ------------------------------------------------------------------

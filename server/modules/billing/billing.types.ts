@@ -62,12 +62,10 @@ export interface InstallWelcomeConfig {
   cycleKeyTag: string;
 }
 
-/** 首次付费欢迎额度（按计划分级） */
+/** 首次付费欢迎额度（按计划分级，cycleKey 全局固定 `WELCOME:FIRST_PAID`） */
 export interface PaidWelcomeConfig {
   /** 赠送额度数量 */
   credits: number;
-  /** cycle_key 后缀标识 */
-  cycleKeyTag: string;
 }
 
 // ---------------------------------------------------------------------------

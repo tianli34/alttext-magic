@@ -3,16 +3,13 @@
  * Purpose: 验证计费计划配置常量与 plan-config helper 函数的正确性。
  *          覆盖验收标准中的全部断言。
  */
-import assert from 'node:assert/strict';
-
-import { PLAN_CONFIGS, INSTALL_WELCOME, PAID_WELCOME_MAP, ANNUAL_TOTAL_PRICE_CENTS } from '../server/config/plans';
+import { INSTALL_WELCOME, PAID_WELCOME_MAP, ANNUAL_TOTAL_PRICE_CENTS } from '../server/config/plans';
 import {
   getPlanConfig,
   getIncludedCredits,
   getAnnualIncludedCredits,
   getMonthlyCycleKey,
   getFreeCycleKey,
-  getPaidWelcomeCycleKey,
   getInstallWelcomeCycleKey,
   isPaidPlan,
   canPurchaseOveragePack,
@@ -21,7 +18,7 @@ import {
   isValidPlanKey,
   isValidBillingInterval,
 } from '../server/modules/billing/plan-config';
-import type { PlanKey, BillingInterval } from '../server/modules/billing/billing.types';
+import type { PlanKey } from '../server/modules/billing/billing.types';
 
 // ============================================================================
 // 辅助
@@ -36,16 +33,6 @@ function assertEqual<T>(actual: T, expected: T, label: string): void {
   } else {
     failed++;
     console.error(`  ✗ ${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-  }
-}
-
-function assertThrows(fn: () => void, label: string): void {
-  try {
-    fn();
-    failed++;
-    console.error(`  ✗ ${label}: expected to throw but did not`);
-  } catch {
-    passed++;
   }
 }
 
@@ -184,13 +171,6 @@ function run(): void {
     // 安装欢迎 cycle_key
     assertEqual(getInstallWelcomeCycleKey(), 'WELCOME:INSTALL', 'getInstallWelcomeCycleKey() === WELCOME:INSTALL');
 
-    // 付费欢迎 cycle_key
-    assertEqual(
-      getPaidWelcomeCycleKey('STARTER'),
-      'PAID_WELCOME_STARTER',
-      'getPaidWelcomeCycleKey(STARTER) === PAID_WELCOME_STARTER',
-    );
-
     console.log('  ✓ cycle_key 生成校验通过');
   }
 
@@ -252,7 +232,6 @@ function run(): void {
   // 14. 异常场景
   // ------------------------------------------------------------------
   {
-    assertThrows(() => getPaidWelcomeCycleKey('FREE'), 'getPaidWelcomeCycleKey(FREE) 应抛出异常');
     console.log('  ✓ 异常场景校验通过');
   }
 
