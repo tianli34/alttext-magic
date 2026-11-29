@@ -52,8 +52,14 @@ export interface SpendableBucketSummary {
 export interface CreditBalanceResult {
   /** included family 剩余总额 */
   includedRemaining: number;
-  /** included family 当前生效周期的发放总量（含已耗尽桶；进度条真实分母） */
+  /** included family 当前生效周期的发放总量（含已耗尽桶） */
   includedGranted: number;
+  /**
+   * 全部有效额度桶的发放总量（included + welcome + overage pack，含已耗尽桶）。
+   * 与 totalRemaining 相减即为「已使用额度」，用作进度条的真实分母，
+   * 避免 included 用尽而 welcome / 超额包仍有余额时进度条显示 100%。
+   */
+  totalGranted: number;
   /** included 周期类型（FREE 视为 MONTHLY） */
   includedPeriodType: IncludedPeriodType;
   /** 欢迎额度剩余 */
@@ -231,16 +237,17 @@ export async function getCreditBalance(
 
   const totalRemaining = includedRemaining + welcomeRemaining + overagePackRemaining;
   const includedPeriodType = inferIncludedPeriodType(buckets);
-  const includedGranted = await getIncludedGrantedTotal(shopId, client);
+  const { includedGranted, totalGranted } = await getGrantedTotals(shopId, client);
 
   log.debug(
-    { shopId, totalRemaining, includedRemaining, includedGranted, welcomeRemaining, overagePackRemaining },
+    { shopId, totalRemaining, includedRemaining, includedGranted, totalGranted, welcomeRemaining, overagePackRemaining },
     '余额计算完成',
   );
 
   return {
     includedRemaining,
     includedGranted,
+    totalGranted,
     includedPeriodType,
     welcomeRemaining,
     overagePackRemaining,
@@ -250,38 +257,52 @@ export async function getCreditBalance(
 }
 
 // ---------------------------------------------------------------------------
-// includedGranted 聚合
+// 发放总量聚合
 // ---------------------------------------------------------------------------
 
+/** 额度发放总量聚合结果 */
+export interface GrantedTotals {
+  /** included family 当前生效周期的发放总量 */
+  includedGranted: number;
+  /** 全部有效桶（included + welcome + overage pack）的发放总量 */
+  totalGranted: number;
+}
+
 /**
- * 统计当前生效周期 included family 的发放总量（进度条分母）。
+ * 统计当前仍有效的额度桶发放总量。
  *
  * 不能复用 getSpendableBuckets —— 其过滤了 remainingAmount = 0 的已耗尽桶，
  * 会导致"全部用完"的周期分母被低估。此处纳入 ACTIVE / EXHAUSTED 状态的桶，
- * 计划切换遗留的旧桶已由作废流程转为 EXPIRED，不会重复计入。
+ * 计划切换遗留的旧桶已由作废流程转为 EXPIRED，已过期桶也不计入，不会重复统计。
  */
-async function getIncludedGrantedTotal(
+async function getGrantedTotals(
   shopId: string,
   client?: PrismaClient,
-): Promise<number> {
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 运行时保护
+): Promise<GrantedTotals> {
   const db = client ?? (await import('../../../db/prisma.server.js')).default;
   const now = new Date();
 
   const rows = await db.creditBucket.findMany({
     where: {
       shopId,
-      bucketType: {
-        in: ['FREE_MONTHLY_INCLUDED', 'MONTHLY_INCLUDED', 'ANNUAL_INCLUDED'],
-      },
       status: { in: ['ACTIVE', 'EXHAUSTED'] },
       effectiveAt: { lte: now },
       OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
     },
-    select: { grantedAmount: true },
+    select: { bucketType: true, grantedAmount: true },
   });
 
-  return rows.reduce((sum, r) => sum + r.grantedAmount, 0);
+  let includedGranted = 0;
+  let totalGranted = 0;
+
+  for (const row of rows) {
+    totalGranted += row.grantedAmount;
+    if (isIncludedFamily(row.bucketType as CreditBucketType)) {
+      includedGranted += row.grantedAmount;
+    }
+  }
+
+  return { includedGranted, totalGranted };
 }
 
 // ---------------------------------------------------------------------------

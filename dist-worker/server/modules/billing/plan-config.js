@@ -79,20 +79,6 @@ export function getFreeCycleKey(date) {
     return `FREE:${year}-${month}`;
 }
 /**
- * 获取首次付费欢迎额度的 cycle_key。
- * 格式：`{PaidWelcomeConfig.cycleKeyTag}`（仅一次，不含日期）
- */
-export function getPaidWelcomeCycleKey(planKey) {
-    if (planKey === 'FREE') {
-        throw new Error('[plan-config] FREE 计划无付费欢迎额度');
-    }
-    const welcome = PAID_WELCOME_MAP[planKey];
-    if (!welcome) {
-        throw new Error(`[plan-config] 计划 ${planKey} 无付费欢迎额度配置`);
-    }
-    return welcome.cycleKeyTag;
-}
-/**
  * 获取安装欢迎额度的 cycle_key。
  * 格式：`INSTALL_WELCOME`（仅一次，全局唯一）
  */

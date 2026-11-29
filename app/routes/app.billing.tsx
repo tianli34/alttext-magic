@@ -1,6 +1,6 @@
 /**
  * File: app/routes/app.billing.tsx
- * Purpose: Billing 计费页面 —— 展示当前计划、余额、计划选择、超额包购买和购买记录。
+ * Purpose: Billing 计费页面 —— 依次展示计划选择、超额包购买、当前计划与配额、额度明细和购买记录。
  */
 import { useState, useCallback } from 'react';
 import { useTimezone } from '../lib/timezone';
@@ -9,6 +9,7 @@ import { useBillingSummary } from '../hooks/useBillingSummary';
 import { useChangePlan } from '../hooks/useChangePlan';
 import { usePurchasePack } from '../hooks/usePurchasePack';
 import { QuotaBreakdown } from '../components/billing/QuotaBreakdown';
+import { CreditLedger } from '../components/billing/CreditLedger';
 import { BillingIntervalToggle } from '../components/billing/BillingIntervalToggle';
 import { PlanCard } from '../components/billing/PlanCard';
 import { OveragePackCard } from '../components/billing/OveragePackCard';
@@ -195,12 +196,7 @@ export default function AppBillingPage() {
         </s-section>
       )}
 
-      {/* 1. 当前计划与配额 */}
-      <s-section heading="当前计划与配额">
-        <QuotaBreakdown data={data} />
-      </s-section>
-
-      {/* 2. 计划选择 */}
+      {/* 1. 计划选择 */}
       <s-section heading="选择计划">
         <BillingIntervalToggle
           value={displayInterval}
@@ -223,7 +219,7 @@ export default function AppBillingPage() {
         </div>
       </s-section>
 
-      {/* 3. 超额包购买 */}
+      {/* 2. 超额包购买 */}
       <s-section heading="超额包">
         <OveragePackCard
           packs={data.overagePacks}
@@ -232,7 +228,17 @@ export default function AppBillingPage() {
         />
       </s-section>
 
-      {/* 4. 最近购买记录 */}
+      {/* 3. 当前计划与配额 */}
+      <s-section heading="当前计划与配额">
+        <QuotaBreakdown data={data} />
+      </s-section>
+
+      {/* 4. 额度明细（来源 + 流水） */}
+      <s-section heading="额度明细">
+        <CreditLedger />
+      </s-section>
+
+      {/* 5. 最近购买记录 */}
       <s-section heading="购买记录">
         {data.recentPurchases.length === 0 ? (
           <s-box

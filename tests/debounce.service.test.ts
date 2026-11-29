@@ -284,8 +284,15 @@ async function run(): Promise<void> {
   console.log("✅ debounce.service 单元测试全部通过");
 }
 
-void run().catch((error: unknown) => {
-  console.error("❌ debounce.service 单元测试失败");
-  console.error(error);
-  process.exit(1);
-});
+run()
+  .then(() => {
+    // debounce.service 在模块加载时就创建了真实 ioredis 长连接
+    // （server/queues/connection.ts 的 queueConnection），
+    // 该 socket handle 会挂住 event loop，需显式退出。
+    process.exit(0);
+  })
+  .catch((error: unknown) => {
+    console.error("❌ debounce.service 单元测试失败");
+    console.error(error);
+    process.exit(1);
+  });

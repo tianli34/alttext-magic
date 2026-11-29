@@ -31,6 +31,7 @@
     "context": "node --experimental-strip-types E:/typescript-prisma-query-tool/src/cli.ts context",
     "field": "node --experimental-strip-types E:/typescript-prisma-query-tool/src/cli.ts field",
     "search": "node --experimental-strip-types E:/typescript-prisma-query-tool/src/cli.ts search",
+    "relations": "node --experimental-strip-types E:/typescript-prisma-query-tool/src/cli.ts relations",
     "testpublish": "tsx tests/publish-scan.test.ts",
     "clear:alt": "tsx scripts/clear-media-alt.ts",
     "test": "vitest run",

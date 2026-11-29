@@ -33,6 +33,17 @@ import type { BillingInterval, PlanKey } from '../server/modules/billing/billing
 const DEFAULT_SHOP = 'magic-ai-test-01.myshopify.com';
 const APP_URL = process.env.SHOPIFY_APP_URL ?? 'http://localhost:3000';
 
+/**
+ * 构造 Shopify 嵌入式应用要求的 host 查询参数。
+ *
+ * host 取值规范为 base64("{shopDomain}/admin")，App Bridge 与 Admin 据此确定
+ * 重定向落点。必须按当前目标店铺实时生成：硬编码其它店铺的 host 会让回调后的
+ * 重定向落到错误的 admin 域。
+ */
+function buildHostParam(shopDomain: string): string {
+  return Buffer.from(`${shopDomain}/admin`, 'utf8').toString('base64');
+}
+
 /** 打印用法 */
 function usage(): void {
   console.log(
@@ -89,7 +100,7 @@ async function main(): Promise<void> {
 
     const returnUrl = new URL(`${APP_URL}/api/billing/callback`);
     returnUrl.searchParams.set('shop', shop.shopDomain);
-    returnUrl.searchParams.set('host', 'ZGlnaXRhbC1zaG9wLm15c2hvcGlmeS5jb20');
+    returnUrl.searchParams.set('host', buildHostParam(shop.shopDomain));
 
     console.log('[e2e] 等价于 Billing 页点击计划卡:', planKey, interval);
 
@@ -143,7 +154,7 @@ async function main(): Promise<void> {
 
     const returnUrl = new URL(`${APP_URL}/api/billing/purchase-callback`);
     returnUrl.searchParams.set('shop', shop.shopDomain);
-    returnUrl.searchParams.set('host', 'ZGlnaXRhbC1zaG9wLm15c2hvcGlmeS5jb20');
+    returnUrl.searchParams.set('host', buildHostParam(shop.shopDomain));
 
     console.log('[e2e] 等价于 Billing 页点击超额包卡:', pack.packCode);
 

@@ -40,26 +40,21 @@ export function QuotaBreakdown({ data }: QuotaBreakdownProps) {
 
   const intervalLabel = data.billingInterval === 'ANNUAL' ? '年付' : '月付';
 
-  // 进度条分母：优先使用当前生效周期的真实发放量（includedGranted），
-  // 尚无 included 桶时回退到计划配置的固定值
+  // 进度条分母：全部有效额度桶的发放总量（included + welcome + 超额包），
+  // 分子为该发放总量减去当前总剩余，即「已使用额度」。
+  // 这样 included 用尽但仍有欢迎额度 / 超额包时，进度条不会显示成 100%。
   const planConfig = data.plans.find((p) => p.planKey === data.currentPlan);
   const configQuota = planConfig
     ? data.billingInterval === 'ANNUAL'
       ? planConfig.annualTotalCredits
       : planConfig.monthlyQuota
     : 0;
-  const totalQuota = data.includedGranted > 0 ? data.includedGranted : configQuota;
+  const totalQuota = data.totalGranted > 0 ? data.totalGranted : configQuota;
+  const usedCredits = Math.max(0, Math.min(totalQuota, totalQuota - data.totalRemaining));
   const usedPercent =
     totalQuota > 0
-      ? Math.min(
-          100,
-          Math.max(
-            0,
-            Math.round(((totalQuota - data.includedRemaining) / totalQuota) * 100),
-          ),
-        )
+      ? Math.min(100, Math.max(0, Math.round((usedCredits / totalQuota) * 100)))
       : 0;
-  const usedCredits = Math.min(totalQuota, Math.max(0, totalQuota - data.includedRemaining));
 
   return (
     <s-box
@@ -92,7 +87,7 @@ export function QuotaBreakdown({ data }: QuotaBreakdownProps) {
         {totalQuota > 0 && (
           <s-stack direction="block" gap="small">
             <s-text tone="neutral">
-              已使用 {usedPercent}%（{usedCredits} / {totalQuota}）
+              已使用额度 <strong>{usedCredits}</strong> / {totalQuota}
             </s-text>
             <div
               style={{

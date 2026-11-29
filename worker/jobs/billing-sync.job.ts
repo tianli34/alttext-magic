@@ -37,7 +37,7 @@ const log = createLogger({ module: 'billing-sync-job' });
 // ----------------------------------------------------------------------------
 
 /** 单个 shop 的同步结果 */
-interface ShopSyncResult {
+export interface ShopSyncResult {
   /** 店铺域名 */
   shopDomain: string;
   /** 是否同步成功 */
@@ -75,6 +75,84 @@ export interface BillingSyncDeps {
 }
 
 // ----------------------------------------------------------------------------
+// 核心服务：单个 shop 的「同步 + 应用」
+// ----------------------------------------------------------------------------
+
+/**
+ * 同步单个 shop 的订阅状态，并在发现变更时应用变更（发放额度、更新标记位）。
+ *
+ * 这是单 shop 同步的唯一实现：批量 Job 与 billing-sync 队列的单 shop Job
+ * 均复用此函数，保证两条路径行为一致（同步成功且 changed=true 时必须 apply）。
+ *
+ * ### 错误处理
+ * - 同步失败：success=false 且填充 errorMessage，不抛出（调用方决定是否计为失败）
+ * - apply 失败：不影响 success，applied=false 并保持幂等，可安全重试
+ *
+ * @param shopId    店铺 ID
+ * @param shopDomain 店铺域名
+ * @param client    可选 PrismaClient（默认使用全局单例，测试可注入）
+ * @param deps      可选依赖注入（用于测试 mock）
+ */
+export async function syncShopBilling(
+  shopId: string,
+  shopDomain: string,
+  client?: PrismaClient,
+  deps?: Partial<BillingSyncDeps>,
+): Promise<ShopSyncResult> {
+  // 懒加载全局 Prisma 单例
+  const db = client ?? (await import('../../server/db/prisma.server.js')).default;
+
+  const syncFn = deps?.syncFn ?? syncSubscriptionFromShopify;
+  const applyFn = deps?.applyFn ?? applySubscriptionChange;
+
+  const shopResult: ShopSyncResult = {
+    shopDomain,
+    success: false,
+    changed: false,
+    applied: false,
+  };
+
+  try {
+    // 1. 同步订阅状态
+    const syncResult = await syncFn(shopDomain, undefined, db);
+
+    shopResult.success = true;
+    shopResult.changed = syncResult.changed;
+
+    log.info(
+      {
+        shopDomain,
+        shopId,
+        created: syncResult.created,
+        changed: syncResult.changed,
+        planCode: syncResult.planCode,
+        status: syncResult.status,
+      },
+      'billing-sync.job.shop.synced',
+    );
+
+    // 2. 发现变更 → 调用 applySubscriptionChange
+    if (syncResult.changed) {
+      shopResult.applied = await applyChangeForShop(
+        shopId,
+        syncResult,
+        db,
+        applyFn,
+      );
+    }
+  } catch (error) {
+    shopResult.errorMessage = error instanceof Error ? error.message : String(error);
+
+    log.error(
+      { shopDomain, shopId, err: error },
+      'billing-sync.job.shop.failed',
+    );
+  }
+
+  return shopResult;
+}
+
+// ----------------------------------------------------------------------------
 // 核心服务：批量同步所有 shop 的订阅状态
 // ----------------------------------------------------------------------------
 
@@ -98,9 +176,6 @@ export async function syncAllShopsBilling(
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 运行时保护
   const db = client ?? (await import('../../server/db/prisma.server.js')).default;
 
-  const syncFn = deps?.syncFn ?? syncSubscriptionFromShopify;
-  const applyFn = deps?.applyFn ?? applySubscriptionChange;
-
   // ---- 1. 查询所有活跃 shop ----
   const shops = await db.shop.findMany({
     where: {
@@ -122,56 +197,18 @@ export async function syncAllShopsBilling(
   let failed = 0;
 
   for (const shop of shops) {
-    const shopResult: ShopSyncResult = {
-      shopDomain: shop.shopDomain,
-      success: false,
-      changed: false,
-      applied: false,
-    };
+    const shopResult = await syncShopBilling(shop.id, shop.shopDomain, db, deps);
 
-    try {
-      // 2a. 同步订阅状态
-      const syncResult = await syncFn(shop.shopDomain, undefined, db);
-
-      shopResult.success = true;
-      shopResult.changed = syncResult.changed;
+    if (shopResult.success) {
       synced++;
-
-      log.info(
-        {
-          shopDomain: shop.shopDomain,
-          shopId: shop.id,
-          created: syncResult.created,
-          changed: syncResult.changed,
-          planCode: syncResult.planCode,
-          status: syncResult.status,
-        },
-        'billing-sync.job.shop.synced',
-      );
-
-      // 2b. 发现变更 → 调用 applySubscriptionChange
-      if (syncResult.changed) {
-        changed++;
-        const applyResult = await applyChangeForShop(
-          shop.id,
-          syncResult,
-          db,
-          applyFn,
-        );
-        shopResult.applied = applyResult;
-        if (applyResult) {
-          applied++;
-        }
-      }
-    } catch (error) {
+    } else {
       failed++;
-      const message = error instanceof Error ? error.message : String(error);
-      shopResult.errorMessage = message;
-
-      log.error(
-        { shopDomain: shop.shopDomain, shopId: shop.id, err: error },
-        'billing-sync.job.shop.failed',
-      );
+    }
+    if (shopResult.changed) {
+      changed++;
+    }
+    if (shopResult.applied) {
+      applied++;
     }
 
     details.push(shopResult);

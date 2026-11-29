@@ -9,7 +9,7 @@
 
 import { Queue } from "bullmq";
 import { CONTINUOUS_SCAN_QUEUE_NAME } from "../server/config/queue-names";
-import { createRedisConnection } from "../server/queues/connection";
+import { createRedisConnection, queueConnection } from "../server/queues/connection";
 import {
   enqueueDebounceJob,
   enqueueProductScan,
@@ -125,19 +125,24 @@ async function runTests() {
   await queue.drain();
   await queue.clean(0, 0, "completed");
   await queue.clean(0, 0, "failed");
+  await queue.close();
   await connection.quit();
+  // enqueue* 内部使用的模块级单例连接（server/queues/connection.ts 的
+  // queueConnection）同样会挂住 event loop，需一并关闭。
+  await queueConnection.quit();
 
   // ---- 结果汇总 ----
   console.log(`\n${"=".repeat(50)}`);
   console.log(`📊 测试结果: ${passed} 通过, ${failed} 失败`);
   console.log(`${"=".repeat(50)}\n`);
-
-  if (failed > 0) {
-    process.exit(1);
-  }
 }
 
-runTests().catch((error) => {
-  console.error("测试运行失败:", error);
-  process.exit(1);
-});
+runTests()
+  .then(() => {
+    // BullMQ Queue 内部还有 duplicate 出来的 blocking 连接，显式退出确保进程结束。
+    process.exit(failed > 0 ? 1 : 0);
+  })
+  .catch((error) => {
+    console.error("测试运行失败:", error);
+    process.exit(1);
+  });

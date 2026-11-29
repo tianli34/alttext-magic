@@ -62,8 +62,10 @@ export interface BillingSummaryResponse {
   billingInterval: BillingInterval;
   incrementalScanEnabled: boolean;
   includedRemaining: number;
-  /** 当前生效周期 included 发放总量（进度条真实分母） */
+  /** 当前生效周期 included 发放总量 */
   includedGranted: number;
+  /** 全部有效额度桶（included + welcome + 超额包）的发放总量，作为进度条分母 */
+  totalGranted: number;
   includedPeriodType: string;
   welcomeRemaining: number;
   overagePackRemaining: number;
@@ -170,6 +172,7 @@ export const loader = async ({
     incrementalScanEnabled,
     includedRemaining: balance.includedRemaining,
     includedGranted: balance.includedGranted,
+    totalGranted: balance.totalGranted,
     includedPeriodType: balance.includedPeriodType,
     welcomeRemaining: balance.welcomeRemaining,
     overagePackRemaining: balance.overagePackRemaining,

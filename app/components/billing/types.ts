@@ -43,8 +43,10 @@ export interface BillingSummaryResponse {
   billingInterval: BillingInterval;
   incrementalScanEnabled: boolean;
   includedRemaining: number;
-  /** 当前生效周期 included 发放总量（进度条真实分母） */
+  /** 当前生效周期 included 发放总量 */
   includedGranted: number;
+  /** 全部有效额度桶（included + welcome + 超额包）的发放总量，进度条分母 */
+  totalGranted: number;
   includedPeriodType: string;
   welcomeRemaining: number;
   overagePackRemaining: number;
@@ -52,6 +54,73 @@ export interface BillingSummaryResponse {
   recentPurchases: RecentPurchase[];
   plans: PlanSummary[];
   overagePacks: OveragePackSummary[];
+}
+
+/** 额度桶类型（与后端 CreditBucketType 对齐） */
+export type CreditBucketTypeKey =
+  | 'FREE_MONTHLY_INCLUDED'
+  | 'MONTHLY_INCLUDED'
+  | 'ANNUAL_INCLUDED'
+  | 'WELCOME'
+  | 'OVERAGE_PACK';
+
+/** 额度明细选项卡 */
+export type CreditLedgerTabKey = 'grants' | 'consumptions';
+
+/** 生成批次状态（与后端 GenerationBatchStatus 对齐） */
+export type GenerationBatchStatusKey = 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
+
+/** 获得额度明细：一笔发放 */
+export interface CreditGrantView {
+  id: string;
+  eventAt: string;
+  /** 本次发放额度（正数） */
+  amount: number;
+  bucketId: string;
+  bucketType: CreditBucketTypeKey;
+  bucketLabel: string;
+  /** 额度来源展示名 */
+  sourceLabel: string;
+  /** 该来源当前剩余额度（已到期或已作废时为 0） */
+  remaining: number;
+  expiresAt: string | null;
+  expired: boolean;
+  /** 是否已作废（计划切换等原因） */
+  voided: boolean;
+  neverExpires: boolean;
+}
+
+/** 消耗额度明细：一个任务批次 */
+export interface CreditConsumptionBatchView {
+  batchId: string;
+  /** 消耗时间（批次创建时间） */
+  eventAt: string;
+  /** 任务类型展示名 */
+  typeLabel: string;
+  /** 批次状态，批次记录缺失时为 null */
+  status: GenerationBatchStatusKey | null;
+  /** 批次状态展示名 */
+  statusLabel: string;
+  /** 该批次消耗额度（正数） */
+  consumed: number;
+  total: number;
+  success: number;
+  failed: number;
+  skipped: number;
+}
+
+/** GET /api/billing/ledger?view=grants 响应体 */
+export interface BillingGrantsResponse {
+  view: 'grants';
+  grants: CreditGrantView[];
+  nextCursor: string | null;
+}
+
+/** GET /api/billing/ledger?view=consumptions 响应体 */
+export interface BillingConsumptionsResponse {
+  view: 'consumptions';
+  batches: CreditConsumptionBatchView[];
+  nextCursor: string | null;
 }
 
 /** POST /api/billing/change-plan 响应体 */

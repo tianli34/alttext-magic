@@ -154,7 +154,7 @@ const APP_SUBSCRIPTION_CANCEL_MUTATION = /* GraphQL */ `
 /**
  * 查询当前活跃订阅。
  *
- * 2026-04 版 AppSubscription 上不存在 interval/amount/currencyCode 顶层字段，
+ * 2026-07 版 AppSubscription 上不存在 interval/amount/currencyCode 顶层字段，
  * 周期与价格位于 lineItems[].plan.pricingDetails（union AppPricingDetails）的
  * AppRecurringPricing 成员上，金额嵌套在 price: MoneyV2 内。
  */

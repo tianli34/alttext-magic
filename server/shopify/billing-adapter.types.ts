@@ -11,8 +11,12 @@ import type { BillingInterval, PlanKey } from '../modules/billing/billing.types'
 // 通用
 // ============================================================================
 
-/** Shopify Admin GraphQL API 版本 */
-export const SHOPIFY_API_VERSION = '2026-04';
+/**
+ * Shopify Admin GraphQL API 版本。
+ * 必须与 shopify.app.*.toml 中声明的 api_version 保持一致（当前为 2026-07）；
+ * 版本漂移会导致真机请求与 App 配置声明不一致。
+ */
+export const SHOPIFY_API_VERSION = '2026-07';
 
 /** Adapter 类型标识 */
 export type BillingAdapterType = 'shopify' | 'fake';
