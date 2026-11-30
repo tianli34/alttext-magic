@@ -44,6 +44,9 @@ pnpm-lock.yaml
 
 *Draft*
 
+# 例外：源码中的 *Draft* 属于业务代码（曾被 *Draft* 规则误伤，导致 CI/容器构建缺文件）
+!worker/jobs/cleanup/cleanupAltDraft.ts
+
 ../AI-Forbidden/
 E:\alttext-magic-docs\AI-Forbidden
 # E2E（Playwright）登录态与产物
