@@ -46,6 +46,11 @@ pnpm-lock.yaml
 
 # 例外：源码中的 *Draft* 属于业务代码（曾被 *Draft* 规则误伤，导致 CI/容器构建缺文件）
 !worker/jobs/cleanup/cleanupAltDraft.ts
+# 例外：alt-draft-repo 是 generation 模块的真实源码，被 *Draft* 规则误伤后
+# GitHub 构建会报 TS2307（Cannot find module '../../server/modules/generation/alt-draft-repo'）
+!server/modules/generation/alt-draft-repo.ts
+# 例外：迁移目录名含 alt_draft，同样被误伤，缺失会导致生产环境 prisma migrate deploy 漏迁移
+!prisma/migrations/**
 
 ../AI-Forbidden/
 E:\alttext-magic-docs\AI-Forbidden
