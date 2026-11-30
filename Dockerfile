@@ -61,7 +61,9 @@ COPY --from=build /app/dist-worker ./dist-worker
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/prisma.config.ts ./prisma.config.ts
+COPY scripts/start.mjs ./scripts/start.mjs
 
 EXPOSE 3000
 
-CMD ["node", "./dist-worker/server/web-server.js"]
+# 默认入口：迁移 + web + worker 三合一（Railway 免费计划仅 3 个服务名额）
+CMD ["node", "./scripts/start.mjs"]
