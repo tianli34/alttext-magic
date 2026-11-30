@@ -44,10 +44,15 @@ FROM deps AS build
 
 COPY . .
 
+# dist-worker/build 供 web-server 用 `../build/server/index.js` 载入 RR 产物；
+# 同一份 build/client 由 web-server 作为静态资源根目录，缺它会导致 /assets/* 全 404。
 RUN pnpm exec prisma generate \
     && pnpm run build \
     && pnpm run build:worker \
-    && cp -r build dist-worker/build
+    && mkdir -p dist-worker/build \
+    && cp -r build/. dist-worker/build/ \
+    && test -d dist-worker/build/client/assets \
+    && test -f dist-worker/build/server/index.js
 
 # ── 运行时 ──────────────────────────────────────────────────
 FROM base AS runner
