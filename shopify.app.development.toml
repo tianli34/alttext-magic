@@ -2,7 +2,7 @@
 
 client_id = "2fcc74fe0b7cefebb6f344feddfc0233"
 name = "AltText Magic"
-application_url = "https://example.com"
+application_url = "https://web-production-cc660afb.up.railway.app"
 embedded = true
 
 [build]
@@ -39,4 +39,4 @@ api_version = "2026-07"
 scopes = "read_content,read_files,read_products,write_content,write_files,write_products"
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = [ "https://web-production-cc660afb.up.railway.app/auth/callback" ]
