@@ -1,3 +1,16 @@
+.git
 .cache
 build
+dist-worker
 node_modules
+logs
+docs
+tests
+scratch
+.env
+.env.*
+*.log
+.workbuddy
+.agents
+.shopify
+.react-router
