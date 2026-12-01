@@ -17,6 +17,7 @@ import { fileURLToPath } from "url";
 import pinoHttp from "pino-http";
 import { createRequestListener } from "@react-router/node";
 import { rootLogger } from "../shared/logger/index.js";
+import { getBuildInfo } from "./utils/build-info.js";
 import { v4 as uuidv4 } from "uuid";
 
 // 1. 动态载入 React Router 构建产物
@@ -174,5 +175,6 @@ const server = http.createServer((req, res) => {
 
 // 6. 启动监听
 server.listen(port, () => {
-  rootLogger.info({ port, clientDir }, "production.web-server.started");
+  // 启动即自证构建来源: 排查「改动已 push 但线上行为未变」时, 先看这一行的 commit
+  rootLogger.info({ port, clientDir, build: getBuildInfo() }, "production.web-server.started");
 });

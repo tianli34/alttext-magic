@@ -26,6 +26,7 @@ import {
   getRedisConnectionSummary,
 } from "../server/queues/connection.js";
 import { createLogger } from "../server/utils/logger.js";
+import { getBuildInfo } from "../server/utils/build-info.js";
 import type { WebhookQueueJobData } from "../server/modules/webhook/webhook.types.js";
 import type { ScanStartJobData } from "../server/queues/scan-start.queue.js";
 import type { ParseBulkJobData } from "../server/queues/parse-bulk.queue.js";
@@ -1182,6 +1183,8 @@ void (async () => {
         LOCK_REAPER_QUEUE_NAME,
       ],
       redis: getRedisConnectionSummary(),
+      // 启动即自证构建来源: 排查「改动已 push 但线上行为未变」时, 先看这一行的 commit
+      build: getBuildInfo(),
     },
     "worker.starting",
   );
