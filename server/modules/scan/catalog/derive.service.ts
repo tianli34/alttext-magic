@@ -18,10 +18,19 @@ import type {
 } from "@prisma/client";
 import prisma from "../../../db/prisma.server";
 import { createLogger } from "../../../utils/logger";
+import { chunkArray, withLongTransaction } from "../../../utils/chunked-transaction";
 
 const logger = createLogger({ module: "derive-service" });
 
 const DEFAULT_LOCALE = "default";
+
+/**
+ * 派生结果落库的分块大小。
+ * 单块内逐行 upsert(每行约 2 次往返: 命中唯一键 + 写入), 100 行约 200 次往返,
+ * 在线上库网络往返下的耗时仍远低于单块 30s 超时; 与 publish 的 PUBLISH_CHUNK_SIZE 保持一致。
+ * 原实现把整批写入塞进单个默认 5s 事务, 约 1100 个商品即整批失败。
+ */
+const DERIVE_PERSIST_CHUNK_SIZE = 100;
 const FILE_ALT_RESOURCE_TYPES = ["PRODUCT_MEDIA", "FILES"] as const;
 type FileAltResourceType = (typeof FILE_ALT_RESOURCE_TYPES)[number];
 
@@ -833,18 +842,31 @@ function isAltEmpty(value: string | null | undefined): boolean {
   return normalizeOptionalText(value) === null;
 }
 
+/**
+ * 将派生结果分块写入结果层。
+ *
+ * 分块而非单事务的原因: Prisma 交互式事务默认 5s 超时, 大店铺(商品数上千)会抛
+ * "expired transaction" 导致整批 derive 失败。所有写入均为按唯一键 upsert, 分块后
+ * 重复执行幂等, 失败重试可安全重跑。
+ */
 async function persistDerivedResults(
   result: DeriveComputationResult,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    for (const target of result.targets) {
-      await upsertResultTarget(tx, target);
-    }
+  for (const targetBatch of chunkArray(result.targets, DERIVE_PERSIST_CHUNK_SIZE)) {
+    await withLongTransaction(async (tx) => {
+      for (const target of targetBatch) {
+        await upsertResultTarget(tx, target);
+      }
+    });
+  }
 
-    for (const usage of result.usages) {
-      await upsertResultUsage(tx, usage);
-    }
-  });
+  for (const usageBatch of chunkArray(result.usages, DERIVE_PERSIST_CHUNK_SIZE)) {
+    await withLongTransaction(async (tx) => {
+      for (const usage of usageBatch) {
+        await upsertResultUsage(tx, usage);
+      }
+    });
+  }
 }
 
 async function upsertResultTarget(
