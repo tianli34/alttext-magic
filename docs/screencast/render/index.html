@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AltText Magic — Screencast</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="viewport">
+
+  <!-- ============ S0 冷开场：缺口 ============ -->
+  <section class="scene s0" data-scene="s0">
+    <div class="s0-grid" id="s0Grid"></div>
+    <div class="s0-veil"></div>
+    <div class="s0-copy">
+      <div class="s0-line">12,000 product photos.</div>
+      <div class="s0-line dim">412 with alt text.</div>
+      <div class="s0-gap"><i></i><span>the gap nobody bills you for</span></div>
+    </div>
+  </section>
+
+  <!-- ============ S1.1 App Store ============ -->
+  <section class="scene s11" data-scene="s11">
+    <div class="store-frame">
+      <div class="store-top">
+        <div class="store-logo"><svg viewBox="0 0 24 24"><path d="M15.6 4.2c-.1-.6-.6-1.1-1.2-1.1-.5 0-1 .3-1.4.8-.3-.4-.7-.7-1.2-.7-1 0-1.8 1-1.8 2.4v.4c-.9.2-1.5.5-1.6.6-.3.1-.3.2-.3.4L8.6 19l9.1 1.7 4-1V4.4l-6.1-.2Z" fill="#95BF47"/></svg></div>
+        <div class="store-nav"><span class="on">Apps</span><span>Themes</span><span>Marketing</span><span>Support</span></div>
+        <div class="store-right"><span class="store-store">northwind-supply.myshopify.com</span></div>
+      </div>
+
+      <div class="store-body" id="storeSearch">
+        <div class="store-searchbar">
+          <svg viewBox="0 0 20 20" class="ic"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2 17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span class="typed" id="typed">alt text</span><span class="caret" id="caret"></span>
+        </div>
+        <div class="store-chips"><span>All apps</span><span>Store design</span><span>Marketing</span><span>SEO</span></div>
+        <div class="store-results" id="storeResults"></div>
+      </div>
+
+      <div class="store-detail" id="storeDetail">
+        <div class="detail-hero">
+          <div class="app-icon lg">AM</div>
+          <div class="detail-head">
+            <h1>AltText Magic</h1>
+            <div class="detail-sub">AI alt text for every product image — scanned, generated, reviewed, published.</div>
+            <div class="detail-meta">
+              <span class="stars">★★★★★</span><span>4.9</span><span class="dot">·</span>
+              <span>314 reviews</span><span class="dot">·</span><span>Free to install</span>
+            </div>
+          </div>
+          <div class="detail-cta">
+            <button class="btn primary xl" id="installBtn">Install</button>
+            <div class="cta-sub">Works with your current theme</div>
+          </div>
+        </div>
+        <div class="detail-shots">
+          <div class="shot"><div class="shot-bar"></div><div class="shot-ring"></div></div>
+          <div class="shot"><div class="shot-bar"></div><div class="shot-rows"><i></i><i></i><i></i></div></div>
+          <div class="shot"><div class="shot-bar"></div><div class="shot-rows"><i></i><i></i></div></div>
+        </div>
+        <div class="detail-cols">
+          <div>
+            <h3>Every product photo, readable</h3>
+            <p>AltText Magic scans your catalogue through Shopify's Bulk Operations API, drafts alt text that matches the actual product, and writes it back to the file — no theme edits, no CSV.</p>
+            <ul class="ticks"><li>Catalogue-only permissions</li><li>Review queue before anything goes live</li><li>Works on products, collections, articles, files</li></ul>
+          </div>
+          <div class="detail-side">
+            <div class="side-row"><b>Categories</b><span>SEO · Accessibility</span></div>
+            <div class="side-row"><b>Languages</b><span>English, German, French, 9 more</span></div>
+            <div class="side-row"><b>Developer</b><span>AltText Magic</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="ring" id="installRing"></div>
+    </div>
+  </section>
+
+  <!-- ============ S1.2 授权 ============ -->
+  <section class="scene s12" data-scene="s12">
+    <div class="store-frame blurred" id="s12bg"></div>
+    <div class="scrim" id="s12scrim"></div>
+    <div class="oauth" id="oauthCard">
+      <div class="oauth-head">
+        <div class="app-icon">AM</div>
+        <div>
+          <h2>AltText Magic</h2>
+          <p>wants to access your Shopify store</p>
+        </div>
+      </div>
+      <div class="oauth-store"><b>Northwind Supply</b> · northwind-supply.myshopify.com</div>
+      <div class="oauth-perms" id="oauthPerms"></div>
+      <div class="oauth-note">This app will be able to read and modify the data listed above. It will not have access to anything else.</div>
+      <div class="oauth-actions">
+        <button class="btn ghost">Cancel</button>
+        <button class="btn primary" id="oauthApprove">Install app</button>
+      </div>
+    </div>
+    <div class="badge-chip" id="s12chip">Catalog access only</div>
+    <div class="skeleton-app" id="skeletonApp"></div>
+  </section>
+
+  <!-- ============ S1.3 首次扫描说明 ============ -->
+  <section class="scene s13" data-scene="s13">
+    <div class="admin">
+      <div class="admin-top">
+        <div class="shop-mark"><svg viewBox="0 0 24 24"><path d="M15.6 4.2c-.1-.6-.6-1.1-1.2-1.1-.5 0-1 .3-1.4.8-.3-.4-.7-.7-1.2-.7-1 0-1.8 1-1.8 2.4v.4c-.9.2-1.5.5-1.6.6-.3.1-.3.2-.3.4L8.6 19l9.1 1.7 4-1V4.4l-6.1-.2Z" fill="#95BF47"/></svg></div>
+        <div class="crumb"><span>Apps</span><i>/</i><span class="on">AltText Magic</span></div>
+        <div class="top-right"><span class="pill">Northwind Supply</span></div>
+      </div>
+      <div class="app-body" id="onbBody">
+        <div class="onb">
+          <div class="onb-kicker">First launch</div>
+          <h1>Before your first scan</h1>
+          <p class="onb-lead">Here is exactly what we will read, and exactly what we will change. Nothing is written until you publish.</p>
+
+          <div class="onb-reads">
+            <div class="reads-col">
+              <div class="reads-title"><span class="k read">Read</span></div>
+              <ul><li>Product titles, variants, prices, tags</li><li>Image files and their current alt text</li><li>Collection and article metadata</li></ul>
+            </div>
+            <div class="reads-col">
+              <div class="reads-title"><span class="k write">Write</span></div>
+              <ul><li>Alt text on image files — only after you confirm</li><li>Nothing else. No theme files, no products, no prices</li></ul>
+            </div>
+          </div>
+
+          <div class="onb-scopes">
+            <div class="scopes-label">Image types to cover</div>
+            <div class="scope-grid" id="scopeGrid"></div>
+          </div>
+
+          <label class="checkline" id="confirmRow">
+            <span class="box" id="confirmBox"><svg viewBox="0 0 14 14"><path d="M2.5 7.4 5.6 10.4 11.5 4.2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span>I have read and understand what this scan will read and change.</span>
+          </label>
+
+          <div class="onb-foot">
+            <button class="btn primary lg disabled" id="startScanBtn">Start first scan</button>
+            <span class="foot-note">You can narrow this later in Settings.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ S2.1 扫描中 ============ -->
+  <section class="scene s21" data-scene="s21">
+    <div class="admin" id="dash21"></div>
+    <div class="scanfloat" id="scanFloat">
+      <div class="sf-head">
+        <span class="sf-title">Scanning catalogue</span>
+        <span class="sf-live"><i></i>live</span>
+      </div>
+      <div class="sf-sub">Bulk Operation · 486 KB/s</div>
+      <div class="sf-stage" id="sfStages"></div>
+      <div class="sf-bar"><i id="sfBar"></i></div>
+      <div class="sf-counts" id="sfCounts"></div>
+    </div>
+    <div class="tag-rail" id="tagRail"></div>
+  </section>
+
+  <!-- ============ S2.2 可离场 ============ -->
+  <section class="scene s22" data-scene="s22">
+    <div class="tabstrip" id="tabstrip">
+      <div class="tb on" id="tabApp"><span class="fav">◆</span>AltText Magic</div>
+      <div class="tb" id="tabShop"><span class="fav">S</span>Products · Northwind</div>
+      <div class="tb newtab">+</div>
+    </div>
+    <div class="admin" id="dash22"></div>
+    <div class="products-page" id="productsPage"></div>
+    <div class="scanfloat small" id="scanFloat22">
+      <div class="sf-head"><span class="sf-title">Scanning catalogue</span><span class="sf-live"><i></i>live</span></div>
+      <div class="sf-bar"><i id="sfBar22"></i></div>
+      <div class="sf-counts" id="sfCounts22"></div>
+    </div>
+    <div class="toast" id="reattachToast"><b>Reattached to the same job</b><span>Products 100% · Collections 100% · Articles running</span></div>
+  </section>
+
+  <!-- ============ S2.3 扫描结果 ============ -->
+  <section class="scene s23" data-scene="s23">
+    <div class="admin" id="dash23"></div>
+    <div class="legend-pop" id="legendPop"></div>
+  </section>
+
+  <!-- ============ S2.4 只读 ============ -->
+  <section class="scene s24" data-scene="s24">
+    <div class="admin" id="dash24"></div>
+    <div class="scrim soft"></div>
+    <div class="plain-card" id="readonlyCard">Read-only. Nothing written yet.</div>
+  </section>
+
+  <!-- ============ S3.1 预检 ============ -->
+  <section class="scene s31" data-scene="s31">
+    <div class="admin" id="dash31"></div>
+    <div class="scrim" id="s31scrim"></div>
+    <div class="modal" id="preflight">
+      <div class="modal-head"><h2>Process everything</h2><span class="modal-x">✕</span></div>
+      <div class="modal-body">
+        <p class="modal-lead">A pre-flight check before anything runs. Nothing is charged until you confirm.</p>
+        <div class="pf-rows">
+          <div class="pf-row" id="pfGen"><span>To generate</span><b>1,742</b><i>images with no alt text</i></div>
+          <div class="pf-row" id="pfReady"><span>Ready to publish</span><b>318</b><i>drafts already written</i></div>
+          <div class="pf-row" id="pfCred"><span>Credits this run</span><b>1,742</b><i>of 5,000 monthly allowance</i></div>
+        </div>
+        <div class="pf-note">You can cancel at any point — credits are only spent on drafts that are actually produced.</div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost">Back</button>
+        <button class="btn primary">Generate 1,742 drafts</button>
+      </div>
+    </div>
+    <div class="badge-chip" id="s31chip">counts · cost · confirm</div>
+  </section>
+
+  <!-- ============ S3.2 生成 ============ -->
+  <section class="scene s32" data-scene="s32">
+    <div class="admin bare">
+      <div class="admin-top">
+        <div class="shop-mark"><svg viewBox="0 0 24 24"><path d="M15.6 4.2c-.1-.6-.6-1.1-1.2-1.1-.5 0-1 .3-1.4.8-.3-.4-.7-.7-1.2-.7-1 0-1.8 1-1.8 2.4v.4c-.9.2-1.5.5-1.6.6-.3.1-.3.2-.3.4L8.6 19l9.1 1.7 4-1V4.4l-6.1-.2Z" fill="#95BF47"/></svg></div>
+        <div class="crumb"><span>Apps</span><i>/</i><span class="on">AltText Magic</span></div>
+        <div class="top-right"><span class="pill">Northwind Supply</span></div>
+      </div>
+    </div>
+    <div class="gen">
+      <div class="gen-head">
+        <div>
+          <div class="gen-kicker">Generating alt text</div>
+          <h1 id="genCount">0 of 1,742</h1>
+        </div>
+        <div class="gen-eta"><span>~2 min left</span><span class="gen-rate">38 / sec</span></div>
+      </div>
+      <div class="gen-bar"><i id="genBar"></i></div>
+      <div class="gen-body">
+        <div class="gen-list" id="genList"></div>
+        <div class="gen-focus" id="genFocus"></div>
+      </div>
+    </div>
+    <div class="badge-chip" id="s32chip">checked against product data</div>
+  </section>
+
+  <!-- ============ S3.3 候选审核 ============ -->
+  <section class="scene s33" data-scene="s33">
+    <div class="admin" id="candMgmt"></div>
+    <div class="bulkbar" id="bulkbar">
+      <span class="bulk-count"><b id="selCount">0</b> selected</span>
+      <button class="btn primary sm">Generate Alt Text (<span id="selCount2">0</span>)</button>
+    </div>
+  </section>
+
+  <!-- ============ S3.4 装饰性 ============ -->
+  <section class="scene s34" data-scene="s34">
+    <div class="admin" id="candMgmt34"></div>
+    <div class="badge-chip" id="s34chip">Skipped, permanently</div>
+  </section>
+
+  <!-- ============ S4.1 发布影响面 ============ -->
+  <section class="scene s41" data-scene="s41">
+    <div class="admin" id="candMgmt41"></div>
+    <div class="scrim" id="s41scrim"></div>
+    <div class="modal wide" id="impact">
+      <div class="modal-head"><h2>Review impact before publishing</h2><span class="modal-x">✕</span></div>
+      <div class="modal-body">
+        <div class="impact-grid" id="impactGrid"></div>
+        <div class="impact-sample" id="impactSample"></div>
+        <div class="impact-note">Alt text is written to the image file itself — it follows that image to every page, collection and search result.</div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost">Cancel</button>
+        <button class="btn primary" id="pubBtn">Publish 1,742 alt texts</button>
+      </div>
+    </div>
+    <div class="badge-chip" id="s41chip">images · collections · articles · pages</div>
+  </section>
+
+  <!-- ============ S4.2 写回 ============ -->
+  <section class="scene s42" data-scene="s42">
+    <div class="admin" id="candMgmt42"></div>
+    <div class="writeback" id="writeback">
+      <div class="wb-head">
+        <span class="wb-title">Publishing to Shopify</span>
+        <span class="wb-lock">batch locked</span>
+      </div>
+      <div class="wb-bar"><i id="wbBar"></i></div>
+      <div class="wb-count"><b id="wbDone">0</b> / 1,742 written</div>
+      <div class="wb-rows" id="wbRows"></div>
+      <div class="wb-foot">
+        <button class="btn primary sm disabled" id="wbBtn">Confirm</button>
+        <span class="wb-hint">retries are idempotent</span>
+      </div>
+    </div>
+    <div class="badge-chip" id="s42chip">Locked batch · no double writes</div>
+  </section>
+
+  <!-- ============ S4.3 验证 ============ -->
+  <section class="scene s43" data-scene="s43">
+    <div class="adm-view" id="admView"></div>
+    <div class="store-view" id="storeView"></div>
+  </section>
+
+  <!-- ============ S5.1 历史与计费 ============ -->
+  <section class="scene s51" data-scene="s51">
+    <div class="admin" id="histMgmt"></div>
+    <div class="admin billing-view" id="billingView"></div>
+  </section>
+
+  <!-- ============ S5.2 CTA ============ -->
+  <section class="scene s52" data-scene="s52">
+    <div class="admin" id="dash52"></div>
+    <div class="scrim soft" id="s52veil"></div>
+    <div class="cta-glow" id="ctaGlow"></div>
+    <div class="cta-card" id="ctaCard">
+      <div class="app-icon xl">AM</div>
+      <h2>AltText Magic</h2>
+      <p>Install, scan, generate, publish.<br>Every product photo, readable.</p>
+      <div class="cta-btn">Install on the Shopify App Store</div>
+      <div class="cta-foot">apps.shopify.com/alttext-magic</div>
+    </div>
+  </section>
+
+  <!-- ============ 全局覆盖层 ============ -->
+  <div id="caption"><span id="captionText"></span></div>
+  <div id="cursor"><svg viewBox="0 0 24 24"><path d="M5 2.5 19 12l-6.4 1.2L15.4 21 12.6 22 9.4 14.4 5 18Z" fill="#1a1a1a" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><i class="ripple"></i></div>
+  <div id="fade"></div>
+</div>
+
+<script src="cues.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

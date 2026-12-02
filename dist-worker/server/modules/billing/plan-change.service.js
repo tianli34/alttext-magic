@@ -6,6 +6,49 @@ import { ANNUAL_TOTAL_PRICE_CENTS } from '../../config/plans.js';
 // Logger
 // ----------------------------------------------------------------------------
 const log = createLogger({ module: 'plan-change-service' });
+/**
+ * 计划变更业务错误。
+ *
+ * 背景：路由层原先把所有异常折叠成 500 "Internal server error"，
+ * 商家只看到一句无信息量的报错，排查者也拿不到 Shopify 返回的真实原因
+ * （userErrors 文本 / 令牌失效原因）。这里把可预期失败连同原始原因一起携带出来，
+ * 由路由层决定状态码并直接展示 message。
+ */
+export class PlanChangeError extends Error {
+    /** 失败分类 */
+    code;
+    /** 底层原始错误（Shopify 错误码 / 异常对象），仅用于日志 */
+    detail;
+    constructor(code, message, detail) {
+        super(message);
+        this.name = 'PlanChangeError';
+        this.code = code;
+        this.detail = detail;
+    }
+}
+// ----------------------------------------------------------------------------
+// 授权令牌获取
+// ----------------------------------------------------------------------------
+/**
+ * 获取店铺 Offline Admin Token，并把失败统一转为 PlanChangeError。
+ *
+ * 背景：`unauthenticated.admin()` 在 Offline 会话缺失 / 过期且无法续期时会抛错；
+ * 原实现让该异常直接冒泡到路由的兜底 catch，最终只剩 500 "Internal server error"，
+ * 无法区分「授权失效」和「Shopify 拒绝收费」两类完全不同的问题。
+ *
+ * @param shopDomain 店铺域名
+ * @param shopId     店铺内部 ID（仅用于日志）
+ * @param scene      调用场景（仅用于日志）
+ */
+async function acquireOfflineAccessToken(shopDomain, shopId, scene) {
+    try {
+        return await getOfflineAccessTokenByDomain(shopDomain);
+    }
+    catch (error) {
+        log.error({ shopId, shopDomain, scene, err: error }, '获取店铺 Offline 授权失败');
+        throw new PlanChangeError('SHOPIFY_UNAVAILABLE', '未能获取店铺授权（Offline 令牌失效或无法续期），请重新打开应用后重试', error);
+    }
+}
 // ----------------------------------------------------------------------------
 // 付费计划变更
 // ----------------------------------------------------------------------------
@@ -18,7 +61,7 @@ const log = createLogger({ module: 'plan-change-service' });
  */
 export async function changePlanToPaid(params, adapter) {
     const { shopId, shopDomain, planKey, interval, returnUrl, } = params;
-    const accessToken = await getOfflineAccessTokenByDomain(shopDomain);
+    const accessToken = await acquireOfflineAccessToken(shopDomain, shopId, 'change-plan-to-paid');
     // 获取计划配置
     const config = getPlanConfig(planKey);
     // 根据计费周期确定价格
@@ -45,7 +88,12 @@ export async function changePlanToPaid(params, adapter) {
         const errMsg = result.errorMessage ?? 'Unknown billing error';
         const errCode = result.errorCode ?? 'UNKNOWN';
         log.error({ shopId, planKey, errCode, errMsg }, '创建 Shopify 订阅失败');
-        throw new Error(`Failed to create subscription: ${errMsg}`);
+        // USER_ERROR 是 Shopify 明确拒绝（价格/币种/店铺状态等业务原因），原因文本对商家有意义；
+        // 其余（无错误码 → 适配器内部异常：网络 / 401 / 5xx）归为接口不可用。
+        const isRejected = errCode === 'USER_ERROR';
+        throw new PlanChangeError(isRejected ? 'SHOPIFY_CHARGE_REJECTED' : 'SHOPIFY_UNAVAILABLE', isRejected
+            ? `Shopify 拒绝创建订阅：${errMsg}`
+            : `Shopify 订阅接口调用失败：${errMsg}`, { errCode, errMsg });
     }
     log.info({ shopId, planKey, confirmationUrl: result.confirmationUrl }, '订阅确认链接创建成功');
     return {
@@ -69,7 +117,7 @@ export async function changePlanToPaid(params, adapter) {
  */
 export async function changePlanToFree(params, adapter, client) {
     const { shopId, shopDomain, } = params;
-    const accessToken = await getOfflineAccessTokenByDomain(shopDomain);
+    const accessToken = await acquireOfflineAccessToken(shopDomain, shopId, 'change-plan-to-free');
     log.info({ shopId }, '开始降级到 Free 计划');
     // ---- 1. 查询 Shopify 侧活跃订阅并取消 ----
     const subsResult = await adapter.getCurrentAppSubscriptions({

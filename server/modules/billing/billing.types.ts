@@ -32,23 +32,8 @@ export type CreditBucketType =
   | 'MONTHLY_INCLUDED'
   | 'ANNUAL_INCLUDED'
   | 'WELCOME'
+  /** 历史遗留：超额包已下线，代码不再产生该类型的桶，仅为与 Prisma 枚举对齐而保留 */
   | 'OVERAGE_PACK';
-
-// ---------------------------------------------------------------------------
-// 超额包配置
-// ---------------------------------------------------------------------------
-
-/** 单个超额包规格 */
-export interface OveragePackConfig {
-  /** 包内额度数量 */
-  credits: number;
-  /** 价格（美分） */
-  priceCents: number;
-  /** 显示用价格（如 "$2.99"） */
-  displayPrice: string;
-  /** 唯一编码，用于 packCode 字段 */
-  packCode: string;
-}
 
 // ---------------------------------------------------------------------------
 // 欢迎额度配置
@@ -94,9 +79,6 @@ export interface PlanConfig {
 
   /** 是否启用自动增量扫描 */
   incrementalScanEnabled: boolean;
-
-  /** 该计划可选的超额包列表 */
-  overagePacks: readonly OveragePackConfig[];
 
   /** 首次付费欢迎额度（仅付费计划） */
   paidWelcome?: PaidWelcomeConfig;

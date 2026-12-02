@@ -33,7 +33,6 @@ function makeMockBucket(overrides: Partial<{
     id: overrides.id ?? 'bucket-001',
     shopId: overrides.shopId ?? 'shop-001',
     billingSubscriptionId: null,
-    overagePackPurchaseId: null,
     bucketType: overrides.bucketType ?? 'FREE_MONTHLY_INCLUDED',
     status: overrides.status ?? 'ACTIVE',
     cycleKey: overrides.cycleKey ?? 'FREE:2026-05',

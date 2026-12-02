@@ -1,37 +1,30 @@
 /**
  * File: server/shopify/billing-adapter.fake.ts
- * Purpose: Shopify Billing API Fake/Mock 实现。
- *          用于开发和测试环境，不调用真实 Shopify API。
- *          返回固定的 confirmation URL 和 fake Shopify ID。
+ * Purpose: 托管定价计费适配器的 Fake 实现，用于本地开发与自动化测试。
+ *
+ * ### 与旧版 Fake 的区别
+ * 托管定价下应用不再「创建订阅」，因此 Fake 不再模拟 appSubscriptionCreate，
+ * 而是维护一份「当前订阅状态」，供同步链路读取：
+ * - 单测/脚本可用 setSubscription 直接指定商家当前处于哪个方案；
+ * - 读取时按 Partner API 的结构返回，保证上游映射逻辑不因真假适配器而分叉。
  *
  * ### 状态持久化（可选）
- * 默认状态保存在进程内存中。设置 BILLING_FAKE_STATE_FILE=<路径> 后：
- * - 所有写操作同步落盘，读操作按 mtime 增量重载；
- * - 使 dev server 与联调脚本（不同进程）共享同一份 Fake 状态，
- *   也让 dev server 重启后仍可回查此前创建的订阅/一次性购买；
- * - 不持久化 accessToken，避免令牌落盘。
- * 未设置该变量时行为与纯内存实现完全一致。
+ * 设置 BILLING_FAKE_STATE_FILE=<路径> 后，状态落盘并按 mtime 增量重载，
+ * 使 dev server 与联调脚本（不同进程）共享同一份订阅状态。
  */
 
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import { ANNUAL_TOTAL_PRICE_CENTS, PLAN_CONFIGS } from '../config/plans.js';
 import { createLogger } from '../utils/logger.js';
+import type { BillingInterval, PlanKey } from '../modules/billing/billing.types.js';
 import type {
-  BillingAdapter,
-  CreateAppSubscriptionParams,
-  CreateAppSubscriptionResult,
-  CreateOneTimePurchaseParams,
-  CreateOneTimePurchaseResult,
-  CancelAppSubscriptionParams,
-  CancelAppSubscriptionResult,
-  GetCurrentAppSubscriptionsParams,
-  GetCurrentAppSubscriptionsResult,
-  ActiveSubscription,
-  GetOneTimePurchaseParams,
-  GetOneTimePurchaseResult,
+  GetActiveSubscriptionParams,
+  GetActiveSubscriptionResult,
+  ManagedPricingAdapter,
 } from './billing-adapter.types.js';
+import type { PartnerActiveSubscription } from './partner-api.types.js';
 
 // ----------------------------------------------------------------------------
 // Logger
@@ -40,72 +33,42 @@ import type {
 const log = createLogger({ module: 'billing-adapter:fake' });
 
 // ----------------------------------------------------------------------------
-// 可选落盘持久化
+// 状态结构
 // ----------------------------------------------------------------------------
 
-/**
- * Fake Adapter 状态落盘开关。
- *
- * 背景：默认实现把订阅/购买历史放在进程内存中，导致两个本地联调问题：
- * 1. dev server 重启后历史丢失 → callback 同步时查不到刚创建的订阅，
- *    表现为 overage_pack_purchase 卡在 PENDING、订阅有记录但没有 included 桶；
- * 2. 脚本（tsx）与 dev server 是不同进程，无法驱动完整确认回流。
- *
- * 设置 BILLING_FAKE_STATE_FILE=<路径> 后，所有写操作同步落盘，
- * 使跨进程/跨重启的 Fake 状态保持一致。未设置时行为与之前完全一致（纯内存）。
- *
- * 生产环境由 getBillingAdapterType() 强制拒绝 fake，因此不存在误用风险。
- */
-function getStateFilePath(): string | undefined {
-  const value = process.env.BILLING_FAKE_STATE_FILE?.trim();
-  return value ? value : undefined;
+/** 单个店铺的 fake 订阅状态 */
+export interface FakeManagedSubscription {
+  /** 当前方案 */
+  planKey: PlanKey;
+  /** 计费周期（FREE 也按 MONTHLY 计，仅用于生成周期窗口） */
+  interval: BillingInterval;
+  /** 当前周期开始时间（ISO 字符串） */
+  startedAt: string;
+  /** 是否预约在周期末取消 */
+  cancelAtEndOfCycle: boolean;
+  /** 试用结束时间（ISO 字符串）；非试用为 null */
+  trialEndsAt: string | null;
 }
 
-/** 落盘状态结构（不持久化 accessToken，避免令牌落盘） */
+/** 落盘状态：shopDomain → 订阅状态（null 表示无订阅） */
 interface FakeAdapterState {
-  subscriptionHistory: Array<Omit<CreateAppSubscriptionParams, 'accessToken'>>;
-  purchaseHistory: Array<Omit<CreateOneTimePurchaseParams, 'accessToken'>>;
-  cancelHistory: string[];
-  createdPurchaseIds: string[];
-  /** 已创建的订阅（含 externalId，供 getCurrentAppSubscriptions 回查） */
-  createdSubscriptions: Array<{
-    externalId: string;
-    planKey: string;
-    planName: string;
-    shopifyInterval: 'EVERY_30_DAYS' | 'ANNUAL';
-    priceCents: number;
-    canceled: boolean;
-  }>;
+  /** 状态文件结构版本，便于未来升级时丢弃旧格式 */
+  version: 2;
+  subscriptions: Record<string, FakeManagedSubscription | null>;
 }
 
-/* eslint-disable @typescript-eslint/no-unused-vars -- 解构剔除 accessToken，占位变量必然未使用 */
-/** 去掉 accessToken，避免令牌写入状态文件 */
-function stripTokens<T extends { accessToken?: string }>(list: T[]): Omit<T, 'accessToken'>[] {
-  return list.map(({ accessToken: _accessToken, ...rest }) => rest);
-}
-/* eslint-enable @typescript-eslint/no-unused-vars */
-
-/** 读取落盘状态；文件不存在或解析失败时返回空状态 */
+/** 读取落盘状态；文件不存在、解析失败或版本不符时返回空状态 */
 function loadState(path: string): FakeAdapterState {
-  const empty: FakeAdapterState = {
-    subscriptionHistory: [],
-    purchaseHistory: [],
-    cancelHistory: [],
-    createdPurchaseIds: [],
-    createdSubscriptions: [],
-  };
+  const empty: FakeAdapterState = { version: 2, subscriptions: {} };
 
   if (!existsSync(path)) return empty;
 
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf-8')) as Partial<FakeAdapterState>;
-    return {
-      subscriptionHistory: parsed.subscriptionHistory ?? [],
-      purchaseHistory: parsed.purchaseHistory ?? [],
-      cancelHistory: parsed.cancelHistory ?? [],
-      createdPurchaseIds: parsed.createdPurchaseIds ?? [],
-      createdSubscriptions: parsed.createdSubscriptions ?? [],
-    };
+    if (parsed.version !== 2 || !parsed.subscriptions) {
+      return empty;
+    }
+    return { version: 2, subscriptions: parsed.subscriptions };
   } catch (error) {
     log.warn({ path, err: error }, '[FAKE] 状态文件解析失败，回退为空状态');
     return empty;
@@ -113,73 +76,141 @@ function loadState(path: string): FakeAdapterState {
 }
 
 // ----------------------------------------------------------------------------
+// Fake GID 生成
+// ----------------------------------------------------------------------------
+
+/**
+ * 由域名派生稳定的假店铺 GID。
+ * 仅用于本地联调：保证同一店铺每次得到相同的派生订阅主键。
+ */
+export function fakeShopGid(shopDomain: string): string {
+  let hash = 0;
+  for (let index = 0; index < shopDomain.length; index += 1) {
+    hash = (hash * 31 + shopDomain.charCodeAt(index)) % 1_000_000_007;
+  }
+  return `gid://shopify/Shop/${hash}`;
+}
+
+/** Fake 应用 GID（固定值即可，仅用于派生主键） */
+const FAKE_APP_GID = 'gid://shopify/App/0';
+
+// ----------------------------------------------------------------------------
+// 订阅构造
+// ----------------------------------------------------------------------------
+
+/**
+ * 计算 fake 周期结束时间。
+ * FREE 与月付按 30 天，年付按 365 天，与 Shopify 的 EVERY_30_DAYS / ANNUAL 近似。
+ */
+function computePeriodEnd(startedAt: Date, interval: BillingInterval): Date {
+  const end = new Date(startedAt.getTime());
+  if (interval === 'ANNUAL') {
+    end.setUTCDate(end.getUTCDate() + 365);
+  } else {
+    end.setUTCDate(end.getUTCDate() + 30);
+  }
+  return end;
+}
+
+/** 生成订阅项 handle，与真实后台的 `{plan}-{interval}` 命名保持一致 */
+function buildHandle(planKey: PlanKey, interval: BillingInterval): string {
+  if (planKey === 'FREE') return 'free';
+  return `${planKey.toLowerCase()}-${interval.toLowerCase()}`;
+}
+
+/** 生成订阅项金额（美元十进制字符串） */
+function buildAmount(planKey: PlanKey, interval: BillingInterval): string {
+  if (planKey === 'FREE') return '0.00';
+  const cents =
+    interval === 'ANNUAL'
+      ? ANNUAL_TOTAL_PRICE_CENTS[planKey]
+      : PLAN_CONFIGS[planKey].monthlyPriceCents;
+  return (cents / 100).toFixed(2);
+}
+
+/**
+ * 把 fake 内部状态转换为 Partner API 结构。
+ * 结构必须与真实响应一致，否则上游映射会被迫写分支。
+ */
+function toPartnerSubscription(
+  shopDomain: string,
+  state: FakeManagedSubscription,
+): PartnerActiveSubscription {
+  const startedAt = new Date(state.startedAt);
+  const inTrial = state.trialEndsAt !== null && new Date(state.trialEndsAt) > new Date();
+
+  return {
+    shop: { id: fakeShopGid(shopDomain), myshopifyDomain: shopDomain },
+    billingPeriod: state.interval === 'ANNUAL' ? 'ANNUAL' : 'EVERY_30_DAYS',
+    cancelAtEndOfCycle: state.cancelAtEndOfCycle,
+    trialEndsAt: state.trialEndsAt,
+    // 试用期内 currentBillingCycle 为 null（与官方行为一致）
+    currentBillingCycle: inTrial
+      ? null
+      : {
+          startTime: startedAt.toISOString(),
+          endTime: computePeriodEnd(startedAt, state.interval).toISOString(),
+        },
+    items: [
+      {
+        handle: buildHandle(state.planKey, state.interval),
+        description: `${PLAN_CONFIGS[state.planKey].displayName} plan`,
+        price: {
+          __typename: 'FlatRatePrice',
+          active: true,
+          currency: 'USD',
+          amount: buildAmount(state.planKey, state.interval),
+        },
+        discount: null,
+        usage: null,
+      },
+    ],
+    pendingUpdate: null,
+    legacySubscriptionId: null,
+  };
+}
+
+// ----------------------------------------------------------------------------
 // FakeBillingAdapter 实现
 // ----------------------------------------------------------------------------
 
-export class FakeBillingAdapter implements BillingAdapter {
-  /** 保存最近创建的订阅，供测试断言 */
-  private _subscriptionHistory: Array<Omit<CreateAppSubscriptionParams, 'accessToken'>> = [];
-  /** 保存最近创建的一次性购买，供测试断言 */
-  private _purchaseHistory: Array<Omit<CreateOneTimePurchaseParams, 'accessToken'>> = [];
-  /** 保存最近取消的订阅 ID，供测试断言 */
-  private _cancelHistory: string[] = [];
-  /** 保存本 adapter 创建过的一次性购买 GID，供回查状态使用 */
-  private _createdPurchaseIds: string[] = [];
-  /** 保存本 adapter 创建过的订阅（含 externalId 与取消标记），供回查状态使用 */
-  private _createdSubscriptions: FakeAdapterState['createdSubscriptions'] = [];
+export class FakeBillingAdapter implements ManagedPricingAdapter {
+  /** shopDomain → 订阅状态 */
+  private _subscriptions: Record<string, FakeManagedSubscription | null> = {};
 
   /** 落盘状态文件路径（未设置时为 undefined，纯内存模式） */
-  private readonly _stateFile: string | undefined = getStateFilePath();
+  private readonly _stateFile: string | undefined = process.env.BILLING_FAKE_STATE_FILE?.trim()
+    ? process.env.BILLING_FAKE_STATE_FILE.trim()
+    : undefined;
+
   /** 最近一次载入的状态文件修改时间（毫秒） */
   private _stateMtimeMs: number | undefined;
 
-  /** 构造时若开启落盘，先从文件恢复状态 */
   constructor() {
-    log.info(
-      { path: this._stateFile ?? '(未设置)' },
-      '[FAKE] 状态持久化模式',
-    );
+    log.info({ path: this._stateFile ?? '(未设置)' }, '[FAKE] 托管定价状态持久化模式');
     this.syncFromDisk();
   }
 
-  /**
-   * 开启落盘时，若状态文件的修改时间发生变化则重新载入。
-   *
-   * 背景：dev server 与联调脚本是两个进程，各自持有 Adapter 单例；
-   * 仅在构造时载入会导致 A 进程写入的状态在 B 进程不可见。
-   * 这里按 mtime 增量重载，保证跨进程/跨重启的 Fake 状态一致。
-   */
+  /** 状态文件变化时增量重载，保证跨进程/跨重启一致 */
   private syncFromDisk(): void {
-    if (!this._stateFile) return;
-    if (!existsSync(this._stateFile)) return;
+    if (!this._stateFile || !existsSync(this._stateFile)) return;
 
     try {
       const mtimeMs = statSync(this._stateFile).mtimeMs;
       if (this._stateMtimeMs !== undefined && mtimeMs === this._stateMtimeMs) return;
 
-      const loaded = loadState(this._stateFile);
-      this._subscriptionHistory = loaded.subscriptionHistory;
-      this._purchaseHistory = loaded.purchaseHistory;
-      this._cancelHistory = loaded.cancelHistory;
-      this._createdPurchaseIds = loaded.createdPurchaseIds;
-      this._createdSubscriptions = loaded.createdSubscriptions;
+      this._subscriptions = loadState(this._stateFile).subscriptions;
       this._stateMtimeMs = mtimeMs;
     } catch (error) {
       log.error({ path: this._stateFile, err: error }, '[FAKE] 状态文件读取失败，沿用内存状态');
     }
   }
 
-  /** 开启落盘时，把当前状态同步写入文件 */
+  /** 把当前状态写入文件 */
   private persist(): void {
     if (!this._stateFile) return;
 
-    const state: FakeAdapterState = {
-      subscriptionHistory: this._subscriptionHistory,
-      purchaseHistory: this._purchaseHistory,
-      cancelHistory: this._cancelHistory,
-      createdPurchaseIds: this._createdPurchaseIds,
-      createdSubscriptions: this._createdSubscriptions,
-    };
+    const state: FakeAdapterState = { version: 2, subscriptions: this._subscriptions };
 
     try {
       mkdirSync(dirname(this._stateFile), { recursive: true });
@@ -191,212 +222,75 @@ export class FakeBillingAdapter implements BillingAdapter {
   }
 
   // ------------------------------------------------------------------
-  // createAppSubscription
+  // ManagedPricingAdapter
   // ------------------------------------------------------------------
 
-  async createAppSubscription(
-    params: CreateAppSubscriptionParams,
-  ): Promise<CreateAppSubscriptionResult> {
-    const { shop, planKey, planName, priceCents, shopifyInterval, returnUrl } = params;
+  async getActiveSubscription(
+    params: GetActiveSubscriptionParams,
+  ): Promise<GetActiveSubscriptionResult> {
+    const { shopDomain } = params;
 
     this.syncFromDisk();
+
+    const state = this._subscriptions[shopDomain] ?? null;
 
     log.info(
-      { shop, planKey, planName, priceCents, shopifyInterval },
-      '[FAKE] Creating app subscription',
+      { shopDomain, planKey: state?.planKey ?? null, interval: state?.interval ?? null },
+      '[FAKE] 查询托管定价订阅',
     );
 
-    this._subscriptionHistory.push(stripTokens([params])[0]);
+    return {
+      success: true,
+      subscription: state ? toPartnerSubscription(shopDomain, state) : null,
+      shopGid: fakeShopGid(shopDomain),
+      appGid: FAKE_APP_GID,
+    };
+  }
 
-    // 每次创建生成全新的 fake GID，保证不同周期/计划的 externalSubscriptionId 唯一
-    // （原实现按 planKey 生成固定 GID，会让"同计划换周期"被幂等判定为无变更）
-    const fakeId = `gid://shopify/AppSubscription/${randomUUID()}`;
-    this._createdSubscriptions.push({
-      externalId: fakeId,
-      planKey,
-      planName,
-      shopifyInterval,
-      priceCents,
-      canceled: false,
-    });
-    // 同一店铺同一时刻只保留一个活跃订阅：新建即让此前订阅失效
-    for (const sub of this._createdSubscriptions) {
-      if (sub.externalId !== fakeId) sub.canceled = true;
-    }
+  // ------------------------------------------------------------------
+  // 测试 / 联调辅助
+  // ------------------------------------------------------------------
+
+  /**
+   * 设置店铺当前订阅状态。
+   * 联调脚本用它在「商家在托管方案页选了方案」之后模拟 Shopify 侧状态。
+   */
+  setSubscription(params: {
+    shopDomain: string;
+    planKey: PlanKey;
+    interval: BillingInterval;
+    startedAt?: Date;
+    cancelAtEndOfCycle?: boolean;
+    trialEndsAt?: Date | null;
+  }): void {
+    this.syncFromDisk();
+
+    this._subscriptions[params.shopDomain] = {
+      planKey: params.planKey,
+      interval: params.interval,
+      startedAt: (params.startedAt ?? new Date()).toISOString(),
+      cancelAtEndOfCycle: params.cancelAtEndOfCycle ?? false,
+      trialEndsAt: params.trialEndsAt ? params.trialEndsAt.toISOString() : null,
+    };
     this.persist();
-
-    const confirmationUrl = `${returnUrl}${
-      returnUrl.includes('?') ? '&' : '?'
-    }fake=true&subscription_id=${encodeURIComponent(fakeId)}&plan=${planKey}&interval=${shopifyInterval}`;
-
-    return {
-      success: true,
-      subscriptionId: fakeId,
-      confirmationUrl,
-    };
   }
 
-  // ------------------------------------------------------------------
-  // createOneTimePurchase
-  // ------------------------------------------------------------------
-
-  async createOneTimePurchase(
-    params: CreateOneTimePurchaseParams,
-  ): Promise<CreateOneTimePurchaseResult> {
-    const { shop, packKey, packName, priceCents, returnUrl } = params;
-
+  /** 清空指定店铺的订阅（模拟商家取消 / 降级到无订阅） */
+  clearSubscription(shopDomain: string): void {
     this.syncFromDisk();
-
-    log.info(
-      { shop, packKey, packName, priceCents },
-      '[FAKE] Creating one-time purchase',
-    );
-
-    this._purchaseHistory.push(stripTokens([params])[0]);
-
-    const fakeId = `gid://shopify/AppPurchaseOneTime/${randomUUID()}`;
-    this._createdPurchaseIds.push(fakeId);
+    this._subscriptions[shopDomain] = null;
     this.persist();
-
-    const confirmationUrl = `${returnUrl}${
-      returnUrl.includes('?') ? '&' : '?'
-    }fake=true&purchase_id=${encodeURIComponent(fakeId)}&pack=${packKey}`;
-
-    return {
-      success: true,
-      purchaseId: fakeId,
-      confirmationUrl,
-    };
   }
 
-  // ------------------------------------------------------------------
-  // cancelAppSubscription
-  // ------------------------------------------------------------------
-
-  async cancelAppSubscription(
-    params: CancelAppSubscriptionParams,
-  ): Promise<CancelAppSubscriptionResult> {
-    const { shop, subscriptionId } = params;
-
-    this.syncFromDisk();
-
-    log.info({ shop, subscriptionId }, '[FAKE] Cancelling app subscription');
-
-    this._cancelHistory.push(subscriptionId);
-
-    // 标记该订阅已取消：后续 getCurrentAppSubscriptions 不再返回它，
-    // 与真实 Shopify 取消语义一致（原实现取消后仍会返回，导致降级后仍被同步回付费计划）
-    const target = this._createdSubscriptions.find((s) => s.externalId === subscriptionId);
-    if (target) {
-      target.canceled = true;
-    } else {
-      // 兼容旧格式 GID（fake-{planKey}）：按计划名匹配取消
-      const legacy = this._subscriptionHistory.filter((s) => `gid://shopify/AppSubscription/fake-${s.planKey}` === subscriptionId);
-      for (const item of legacy) {
-        const matched = this._createdSubscriptions.find(
-          (s) => s.planKey === item.planKey && !s.canceled,
-        );
-        if (matched) matched.canceled = true;
-      }
-    }
-    this.persist();
-
-    return {
-      success: true,
-      subscriptionId,
-    };
+  /** 读取指定店铺的 fake 状态（断言用） */
+  getSubscription(shopDomain: string): FakeManagedSubscription | null {
+    return this._subscriptions[shopDomain] ?? null;
   }
 
-  // ------------------------------------------------------------------
-  // getCurrentAppSubscriptions
-  // ------------------------------------------------------------------
-
-  async getCurrentAppSubscriptions(
-    params: GetCurrentAppSubscriptionsParams,
-  ): Promise<GetCurrentAppSubscriptionsResult> {
-    const { shop } = params;
-
-    this.syncFromDisk();
-
-    log.info({ shop }, '[FAKE] Querying current app subscriptions');
-
-    // 返回本 adapter 创建过且未取消的订阅；未创建过任何订阅时返回空列表
-    const subscriptions: ActiveSubscription[] = this._createdSubscriptions
-      .filter((s) => !s.canceled)
-      .map((s) => ({
-        id: s.externalId,
-        name: s.planName,
-        status: 'ACTIVE',
-        test: true,
-        interval: s.shopifyInterval,
-        amount: (s.priceCents / 100).toFixed(2),
-        currencyCode: 'USD',
-      }));
-
-    return { success: true, subscriptions };
-  }
-
-  // ------------------------------------------------------------------
-  // getOneTimePurchase
-  // ------------------------------------------------------------------
-
-  async getOneTimePurchase(
-    params: GetOneTimePurchaseParams,
-  ): Promise<GetOneTimePurchaseResult> {
-    const { shop, purchaseId } = params;
-
-    this.syncFromDisk();
-
-    log.info({ shop, purchaseId }, '[FAKE] Querying one-time purchase status');
-
-    // 仅认本 adapter 创建过的购买，未创建过的视为查不到（保持与真实实现一致）
-    if (!this._createdPurchaseIds.includes(purchaseId)) {
-      return { success: true };
-    }
-
-    return {
-      success: true,
-      purchase: {
-        id: purchaseId,
-        name: 'Overage Pack (fake)',
-        status: 'ACTIVE',
-        test: true,
-      },
-    };
-  }
-
-  // ------------------------------------------------------------------
-  // 测试辅助方法
-  // ------------------------------------------------------------------
-
-  /** 获取最近创建订阅的参数记录（不含 accessToken） */
-  get subscriptionHistory(): ReadonlyArray<Omit<CreateAppSubscriptionParams, 'accessToken'>> {
-    return this._subscriptionHistory;
-  }
-
-  /** 获取最近创建一次性购买的参数记录（不含 accessToken） */
-  get purchaseHistory(): ReadonlyArray<Omit<CreateOneTimePurchaseParams, 'accessToken'>> {
-    return this._purchaseHistory;
-  }
-
-  /** 获取最近取消的订阅 ID 记录 */
-  get cancelHistory(): ReadonlyArray<string> {
-    return this._cancelHistory;
-  }
-
-  /** 清空所有历史记录 */
+  /** 清空全部状态 */
   resetHistory(): void {
-    this._subscriptionHistory = [];
-    this._purchaseHistory = [];
-    this._cancelHistory = [];
-    this._createdPurchaseIds = [];
-    this._createdSubscriptions = [];
+    this._subscriptions = {};
     this._stateMtimeMs = undefined;
     this.persist();
-  }
-
-  /** 获取本 adapter 创建过的订阅记录（含 externalId 与取消标记） */
-  get createdSubscriptions(): ReadonlyArray<FakeAdapterState['createdSubscriptions'][number]> {
-    return this._createdSubscriptions;
   }
 }

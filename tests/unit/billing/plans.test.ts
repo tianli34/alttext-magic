@@ -51,22 +51,6 @@ describe('计划配置不变量', () => {
     expect(free.incrementalScanEnabled).toBe(false);
   });
 
-  it('每档计划至少提供一个超额包，且同一计划内 packCode 不重复', () => {
-    // 注意：FREE 与 STARTER 按设计共享同一超额包（OVERAGE_100_299），
-    // 因此 packCode 仅要求在单个计划内唯一，而非全局唯一。
-    for (const planKey of PLAN_KEYS) {
-      const packs = PLAN_CONFIGS[planKey].overagePacks;
-      expect(packs.length, `${planKey} 应至少有一个超额包`).toBeGreaterThan(0);
-      const packCodes = new Set<string>();
-      for (const pack of packs) {
-        expect(pack.credits).toBeGreaterThan(0);
-        expect(pack.priceCents).toBeGreaterThan(0);
-        expect(packCodes.has(pack.packCode), `${planKey} 内 packCode ${pack.packCode} 重复`).toBe(false);
-        packCodes.add(pack.packCode);
-      }
-    }
-  });
-
   it('付费计划必须配置首次付费欢迎额度，FREE 不得配置', () => {
     expect(PLAN_CONFIGS.FREE.paidWelcome).toBeUndefined();
     for (const planKey of PAID_PLAN_KEYS) {

@@ -168,14 +168,6 @@ enum GenerationBatchStatus {
   FAILED
 }
 
-enum OveragePackPurchaseStatus {
-  PENDING
-  PURCHASED
-  FAILED
-  REFUNDED
-  VOIDED
-}
-
 enum CreditBucketType {
   FREE_MONTHLY_INCLUDED
   MONTHLY_INCLUDED
@@ -264,6 +256,9 @@ model Session {
 model Shop {
   id                      String    @id @default(cuid())
   shopDomain              String    @unique @map("shop_domain")
+  /// Shopify 店铺 GID（gid://shopify/Shop/xxx）。托管定价的 Partner API 查询需要它，
+  /// 由 Admin API `shop { id }` 首次取得后缓存，避免每次同步都多打一次 Admin 请求。
+  shopifyShopGid          String?   @unique @map("shopify_shop_gid")
   accessTokenEncrypted    String    @map("access_token_encrypted")
   accessTokenNonce        String    @map("access_token_nonce")
   accessTokenTag          String    @map("access_token_tag")
@@ -292,7 +287,6 @@ model Shop {
   scanTaskAttempts          ScanTaskAttempt[]
   jobBatches                JobBatch[]
   billingSubscriptions      BillingSubscription[]
-  overagePackPurchases      OveragePackPurchase[]
   creditBuckets             CreditBucket[]
   creditReservations        CreditReservation[]
   creditReservationLines    CreditReservationLine[]
@@ -1098,8 +1092,14 @@ model BillingSubscription {
   planCode                  BillingPlanCode           @map("plan_code")
   billingInterval           BillingInterval           @map("billing_interval")
   status                    BillingSubscriptionStatus @default(PENDING)
+  /// 本地订阅主键：托管定价下为 `managed:{shopGid}:{appGid}`（确定性派生，跨续期稳定）
   externalSubscriptionId    String?                   @unique @map("external_subscription_id")
   externalBillingReference  String?                   @map("external_billing_reference")
+  /// Partner API 返回的 legacy AppSubscription GID：仅迁移自 Billing API 的订阅有值，
+  /// 仅作诊断与历史对照，禁止作为主键或长期依赖
+  legacySubscriptionId      String?                   @map("legacy_subscription_id")
+  /// 是否已预约在本周期末取消（Partner API cancelAtEndOfCycle）
+  cancelAtEndOfCycle        Boolean                   @default(false) @map("cancel_at_end_of_cycle")
   currentPeriodStart        DateTime?                 @map("current_period_start") @db.Timestamptz(3)
   currentPeriodEnd          DateTime?                 @map("current_period_end") @db.Timestamptz(3)
   firstPaidWelcomeGrantedAt DateTime?                 @map("first_paid_welcome_granted_at") @db.Timestamptz(3)
@@ -1112,7 +1112,6 @@ model BillingSubscription {
 
   // ---------- Relations ----------
   shop                 Shop                  @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  overagePackPurchases OveragePackPurchase[]
   creditBuckets        CreditBucket[]
   billingLedgers       BillingLedger[]
 
@@ -1125,50 +1124,13 @@ model BillingSubscription {
 }
 
 // ============================================================
-// 28. OveragePackPurchase
-// ============================================================
-
-model OveragePackPurchase {
-  id                       String                    @id @default(cuid())
-  shopId                   String                    @map("shop_id")
-  billingSubscriptionId    String?                   @map("billing_subscription_id")
-  status                   OveragePackPurchaseStatus @default(PENDING)
-  packCode                 String                    @map("pack_code")
-  grantedAmount            Int                       @map("granted_amount")
-  priceCents               Int                       @map("price_cents")
-  currencyCode             String                    @default("USD") @map("currency_code")
-  externalPurchaseId       String?                   @unique @map("external_purchase_id")
-  externalBillingReference String?                   @map("external_billing_reference")
-  idempotencyKey           String                    @unique @map("idempotency_key")
-  purchasedAt              DateTime?                 @map("purchased_at") @db.Timestamptz(3)
-  fulfilledAt              DateTime?                 @map("fulfilled_at") @db.Timestamptz(3)
-  refundedAt               DateTime?                 @map("refunded_at") @db.Timestamptz(3)
-  createdAt                DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt                DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  // ---------- Relations ----------
-  shop                Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  billingSubscription BillingSubscription? @relation(fields: [billingSubscriptionId], references: [id], onDelete: SetNull)
-  creditBuckets       CreditBucket[]
-  billingLedgers      BillingLedger[]
-
-  // ---------- Indexes ----------
-  @@index([shopId])
-  @@index([billingSubscriptionId])
-  @@index([shopId, status, createdAt])
-  @@index([externalBillingReference])
-  @@map("overage_pack_purchase")
-}
-
-// ============================================================
-// 29. CreditBucket
+// 28. CreditBucket
 // ============================================================
 
 model CreditBucket {
   id                    String             @id @default(cuid())
   shopId                String             @map("shop_id")
   billingSubscriptionId String?            @map("billing_subscription_id")
-  overagePackPurchaseId String?            @map("overage_pack_purchase_id")
   bucketType            CreditBucketType   @map("bucket_type")
   status                CreditBucketStatus @default(PENDING)
   cycleKey              String?            @map("cycle_key")
@@ -1186,7 +1148,6 @@ model CreditBucket {
   // ---------- Relations ----------
   shop                Shop                    @relation(fields: [shopId], references: [id], onDelete: Cascade)
   billingSubscription BillingSubscription?    @relation(fields: [billingSubscriptionId], references: [id], onDelete: SetNull)
-  overagePackPurchase OveragePackPurchase?    @relation(fields: [overagePackPurchaseId], references: [id], onDelete: SetNull)
   reservationLines    CreditReservationLine[]
   creditLedgers       CreditLedger[]
 
@@ -1194,14 +1155,13 @@ model CreditBucket {
   @@unique([shopId, bucketType, cycleKey])
   @@index([shopId])
   @@index([billingSubscriptionId])
-  @@index([overagePackPurchaseId])
   @@index([shopId, status, expiresAt])
   @@index([shopId, bucketType, status, effectiveAt])
   @@map("credit_bucket")
 }
 
 // ============================================================
-// 30. CreditReservation
+// 29. CreditReservation
 // ============================================================
 
 model CreditReservation {
@@ -1235,7 +1195,7 @@ model CreditReservation {
 }
 
 // ============================================================
-// 31. CreditReservationLine
+// 30. CreditReservationLine
 // ============================================================
 
 model CreditReservationLine {
@@ -1265,7 +1225,7 @@ model CreditReservationLine {
 }
 
 // ============================================================
-// 32. CreditLedger
+// 31. CreditLedger
 // ============================================================
 
 model CreditLedger {
@@ -1305,14 +1265,13 @@ model CreditLedger {
 }
 
 // ============================================================
-// 33. BillingLedger
+// 32. BillingLedger
 // ============================================================
 
 model BillingLedger {
   id                       String                 @id @default(cuid())
   shopId                   String                 @map("shop_id")
   billingSubscriptionId    String?                @map("billing_subscription_id")
-  overagePackPurchaseId    String?                @map("overage_pack_purchase_id")
   entryType                BillingLedgerEntryType @map("entry_type")
   status                   BillingLedgerStatus    @default(PENDING)
   amountCents              Int                    @map("amount_cents")
@@ -1327,12 +1286,10 @@ model BillingLedger {
   // ---------- Relations ----------
   shop                Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
   billingSubscription BillingSubscription? @relation(fields: [billingSubscriptionId], references: [id], onDelete: SetNull)
-  overagePackPurchase OveragePackPurchase? @relation(fields: [overagePackPurchaseId], references: [id], onDelete: SetNull)
 
   // ---------- Indexes ----------
   @@index([shopId])
   @@index([billingSubscriptionId])
-  @@index([overagePackPurchaseId])
   @@index([externalBillingReference])
   @@index([shopId, status, occurredAt])
   @@index([shopId, entryType, occurredAt])
@@ -1340,7 +1297,7 @@ model BillingLedger {
 }
 
 // ============================================================
-// 34. AiModelCall
+// 33. AiModelCall
 // ============================================================
 
 model AiModelCall {

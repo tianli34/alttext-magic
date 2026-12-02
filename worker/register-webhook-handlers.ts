@@ -17,7 +17,13 @@ export function registerWebhookTopicHandlers(): void {
     handleBulkOperationsFinishWebhook,
   );
 
-  // APP_SUBSCRIPTIONS_UPDATE: 订阅状态变化 → 同步本地订阅，发现变更立即发放额度/作废旧桶
+  // APP_SUBSCRIPTIONS_UPDATE: 订阅状态变化 → 同步本地订阅。
+  //
+  // 注意：后台已切换到 Shopify App Pricing（托管定价），Shopify 明确
+  // 不再保证为托管定价订阅发送该 webhook（webhook 与 currentAppInstallation
+  // 仅作过渡，长期可能移除）。这里保留处理器只作为「尽早感知」的加速路径：
+  // 真正的权威状态来自 Partner API 的 activeSubscription，
+  // 若 webhook 未到达，billing-sync 定时任务与方案页回跳都会完成同步。
   registerWebhookTopicHandler("APP_SUBSCRIPTIONS_UPDATE", async (input) => {
     const syncResult = await syncSubscriptionFromShopify(input.shopDomain);
     await applySubscriptionChangeFromSync(syncResult);

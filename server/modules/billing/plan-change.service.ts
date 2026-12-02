@@ -1,22 +1,20 @@
 /**
  * File: server/modules/billing/plan-change.service.ts
- * Purpose: 计划变更服务 —— 处理付费计划升级/切换和 Free 降级。
+ * Purpose: 计划变更入口 —— 把「升级 / 降级 / 换周期」统一收敛为跳转 Shopify 托管的方案选择页。
  *
- * ### 付费计划升级/切换
- * 调用 Shopify Billing API 创建订阅确认链接，用户确认后由 callback/webhook 完成实际切换。
+ * ### 为什么不再有代码侧变更逻辑
+ * 托管定价（Shopify App Pricing）下：
+ * - 订阅由 Shopify 在托管方案页创建，没有 appSubscriptionCreate 的程序化等价物；
+ * - 应用不能代替商家选择方案，也没有必要在本地先改计划状态；
+ * - 商家的选择结果由 Shopify 落库，应用在回跳后用 Partner API 读取真实状态。
  *
- * ### Free 降级
- * 取消活跃 Shopify 订阅，将本地 billing_subscription 标记为 CANCELED，
- * 创建新的 FREE 订阅并更新 shop.currentPlan。
+ * 因此这里只负责生成托管方案页 URL。任何「本地先行变更」都会造成
+ * 本地状态与 Shopify 真实合约不一致，必须在设计上排除。
  */
-import type { PrismaClient } from '@prisma/client';
 
+import { env } from '../../config/env.js';
 import { createLogger } from '../../utils/logger.js';
-import { getOfflineAccessTokenByDomain } from '../../shopify/offline-admin.server.js';
-import { getPlanConfig } from './plan-config.js';
-import { ANNUAL_TOTAL_PRICE_CENTS } from '../../config/plans.js';
-import type { BillingInterval, PlanKey } from './billing.types.js';
-import type { BillingAdapter } from '../../shopify/billing-adapter.types.js';
+import { buildPricingPlansUrl } from './managed-pricing.js';
 
 // ----------------------------------------------------------------------------
 // Logger
@@ -25,219 +23,56 @@ import type { BillingAdapter } from '../../shopify/billing-adapter.types.js';
 const log = createLogger({ module: 'plan-change-service' });
 
 // ----------------------------------------------------------------------------
-// 类型
+// 错误类型
 // ----------------------------------------------------------------------------
 
-/** 付费计划变更参数 */
-export interface ChangePlanToPaidParams {
-  shopId: string;
-  shopDomain: string;
-  /** 付费计划标识（不含 FREE） */
-  planKey: Exclude<PlanKey, 'FREE'>;
-  interval: BillingInterval;
-  /** 用户确认后回调 URL */
-  returnUrl: string;
-}
+/** 计划变更失败原因分类 */
+export type PlanChangeErrorCode =
+  /** 缺少应用 handle 等必要配置，无法构造托管方案页地址 */
+  | 'CONFIG_MISSING';
 
-/** Free 降级参数 */
-export interface ChangePlanToFreeParams {
-  shopId: string;
-  shopDomain: string;
-}
+/**
+ * 计划变更业务错误。
+ * 路由层据此返回可读错误，而不是笼统的 500。
+ */
+export class PlanChangeError extends Error {
+  readonly code: PlanChangeErrorCode;
+  readonly detail?: unknown;
 
-/** 付费计划变更结果 */
-export interface ChangePlanToPaidResult {
-  confirmationUrl: string;
-  subscriptionId: string;
-}
-
-/** Free 降级结果 */
-export interface ChangePlanToFreeResult {
-  /** 是否有被取消的 Shopify 订阅 */
-  cancelledSubscription: boolean;
-  /** 本地新建的 FREE 订阅 ID（供后续额度补发使用） */
-  subscriptionId: string;
+  constructor(code: PlanChangeErrorCode, message: string, detail?: unknown) {
+    super(message);
+    this.name = 'PlanChangeError';
+    this.code = code;
+    this.detail = detail;
+  }
 }
 
 // ----------------------------------------------------------------------------
-// 付费计划变更
+// 托管方案页
 // ----------------------------------------------------------------------------
 
 /**
- * 处理付费计划变更（升级/切换）。
- * 调用 Shopify Billing API 创建订阅确认链接。
+ * 构造当前店铺的托管方案选择页 URL。
  *
- * @param params   变更参数
- * @param adapter  BillingAdapter 实例
+ * 商家在该页面完成选择/换档/降级，Shopify 随即创建或更新订阅合约，
+ * 并在完成后带 `plan_handle`（及外部重定向时的 `shop`）跳回应用。
+ *
+ * @param shopDomain 店铺域名（`acme.myshopify.com`）
  */
-export async function changePlanToPaid(
-  params: ChangePlanToPaidParams,
-  adapter: BillingAdapter,
-): Promise<ChangePlanToPaidResult> {
-  const {
-    shopId,
-    shopDomain,
-    planKey,
-    interval,
-    returnUrl,
-  } = params;
+export function buildPlanSelectionUrl(shopDomain: string): string {
+  const appHandle = env.SHOPIFY_APP_HANDLE;
 
-  const accessToken = await getOfflineAccessTokenByDomain(shopDomain);
-
-  // 获取计划配置
-  const config = getPlanConfig(planKey);
-
-  // 根据计费周期确定价格
-  const isAnnual = interval === 'ANNUAL';
-  const priceCents = isAnnual
-    ? ANNUAL_TOTAL_PRICE_CENTS[planKey]
-    : config.monthlyPriceCents;
-
-  // Shopify 侧的计费周期映射
-  const shopifyInterval = isAnnual ? 'ANNUAL' as const : 'EVERY_30_DAYS' as const;
-
-  // 显示名称，如 "Starter Monthly"
-  const planName = `${config.displayName} ${isAnnual ? 'Annual' : 'Monthly'}`;
-
-  log.info({ shopId, planKey, interval, priceCents }, '创建付费计划订阅');
-
-  const result = await adapter.createAppSubscription({
-    shop: shopDomain,
-    accessToken,
-    planKey,
-    interval,
-    returnUrl,
-    planName,
-    priceCents,
-    shopifyInterval,
-  });
-
-  if (!result.success || !result.confirmationUrl) {
-    const errMsg = result.errorMessage ?? 'Unknown billing error';
-    const errCode = result.errorCode ?? 'UNKNOWN';
-    log.error({ shopId, planKey, errCode, errMsg }, '创建 Shopify 订阅失败');
-    throw new Error(`Failed to create subscription: ${errMsg}`);
+  if (!appHandle) {
+    log.error({ shopDomain }, '缺少 SHOPIFY_APP_HANDLE，无法构造托管方案页地址');
+    throw new PlanChangeError(
+      'CONFIG_MISSING',
+      '应用未配置 SHOPIFY_APP_HANDLE，暂时无法打开 Shopify 方案页，请联系应用方',
+    );
   }
 
-  log.info(
-    { shopId, planKey, confirmationUrl: result.confirmationUrl },
-    '订阅确认链接创建成功',
-  );
+  const url = buildPricingPlansUrl(shopDomain, appHandle);
 
-  return {
-    confirmationUrl: result.confirmationUrl,
-    subscriptionId: result.subscriptionId ?? '',
-  };
-}
+  log.info({ shopDomain, url }, '生成托管方案选择页地址');
 
-// ----------------------------------------------------------------------------
-// Free 降级
-// ----------------------------------------------------------------------------
-
-/**
- * 处理降级到 Free 计划。
- * 1. 查询 Shopify 侧活跃订阅，逐个取消
- * 2. 将本地 billing_subscription 标记为 CANCELED
- * 3. 创建新的 FREE 订阅
- * 4. 更新 shop.currentPlan → FREE
- *
- * @param params   降级参数
- * @param adapter  BillingAdapter 实例
- * @param client   PrismaClient 实例
- */
-export async function changePlanToFree(
-  params: ChangePlanToFreeParams,
-  adapter: BillingAdapter,
-  client: PrismaClient,
-): Promise<ChangePlanToFreeResult> {
-  const {
-    shopId,
-    shopDomain,
-  } = params;
-
-  const accessToken = await getOfflineAccessTokenByDomain(shopDomain);
-
-  log.info({ shopId }, '开始降级到 Free 计划');
-
-  // ---- 1. 查询 Shopify 侧活跃订阅并取消 ----
-  const subsResult = await adapter.getCurrentAppSubscriptions({
-    shop: shopDomain,
-    accessToken,
-  });
-
-  let cancelledSubscription = false;
-
-  if (subsResult.success && subsResult.subscriptions.length > 0) {
-    for (const sub of subsResult.subscriptions) {
-      if (sub.status === 'ACTIVE') {
-        log.info(
-          { shopId, subscriptionId: sub.id },
-          '取消活跃 Shopify 订阅',
-        );
-        const cancelResult = await adapter.cancelAppSubscription({
-          shop: shopDomain,
-          accessToken,
-          subscriptionId: sub.id,
-        });
-        if (cancelResult.success) {
-          cancelledSubscription = true;
-        } else {
-          log.warn(
-            { shopId, subscriptionId: sub.id, error: cancelResult.errorMessage },
-            '取消 Shopify 订阅失败，继续本地降级',
-          );
-        }
-      }
-    }
-  }
-
-  // ---- 2. 本地数据库操作（事务） ----
-  const now = new Date();
-  const freeConfig = getPlanConfig('FREE');
-
-  const freeSubscriptionId = await client.$transaction(async (tx) => {
-    // 2a. 将当前活跃订阅标记为 CANCELED
-    const activeSubs = await tx.billingSubscription.findMany({
-      where: { shopId, status: 'ACTIVE' },
-      select: { id: true },
-    });
-
-    for (const sub of activeSubs) {
-      await tx.billingSubscription.update({
-        where: { id: sub.id },
-        data: {
-          status: 'CANCELED',
-          canceledAt: now,
-        },
-      });
-    }
-
-    // 2b. 创建新的 FREE 订阅
-    const newFreeSub = await tx.billingSubscription.create({
-      data: {
-        shopId,
-        planCode: 'FREE',
-        billingInterval: 'NONE',
-        status: 'ACTIVE',
-        incrementalScanEnabled: freeConfig.incrementalScanEnabled,
-        activatedAt: now,
-      },
-      select: { id: true },
-    });
-
-    // 2c. 更新 shop 的 currentPlan + 关闭增量扫描
-    await tx.shop.update({
-      where: { id: shopId },
-      data: { currentPlan: 'FREE', incrementalScanEnabled: false },
-    });
-
-    return newFreeSub.id;
-  });
-
-  log.info(
-    { shopId, cancelledSubscription },
-    '降级到 Free 计划完成',
-  );
-
-  return { cancelledSubscription, subscriptionId: freeSubscriptionId };
+  return url;
 }

@@ -102,6 +102,27 @@ const envSchema = z.object({
       }
     }),
 
+  // ── Shopify Partner API（托管定价）─────────────────────────
+  // 托管定价下订阅状态只能通过 Partner API 的 activeSubscription 查询，
+  // 因此这组配置是真实计费适配器的前置条件；fake 适配器下可不填。
+  /** Partner 组织 ID（Partner Dashboard URL 中的数字） */
+  SHOPIFY_PARTNER_ID: z
+    .string()
+    .regex(/^\d+$/, "SHOPIFY_PARTNER_ID must be the numeric Partner organization ID")
+    .optional(),
+  /** Partner API client 的长期访问令牌（需 Manage apps 权限） */
+  SHOPIFY_PARTNER_API_TOKEN: z.string().min(1).optional(),
+  /** 应用 GID，形如 gid://shopify/App/1234 */
+  SHOPIFY_APP_GID: z
+    .string()
+    .regex(
+      /^gid:\/\/shopify\/App\/\d+$/,
+      "SHOPIFY_APP_GID must look like gid://shopify/App/1234"
+    )
+    .optional(),
+  /** 应用 handle，用于拼接 Shopify 托管的方案选择页 URL */
+  SHOPIFY_APP_HANDLE: z.string().min(1).optional(),
+
   // ── AI Provider ─────────────────────────────────────────
   // fake: 本地/测试用 FakeAIProvider；real: 使用真实主/副模型
   AI_PROVIDER: z.enum(["fake", "real"]).default("fake"),
@@ -191,6 +212,28 @@ const envSchema = z.object({
   HELP_FAQ_URL: z.string().url().optional(),
   SUPPORT_EMAIL: z.string().email().optional(),
   DOCS_URL: z.string().url().optional(),
+}).superRefine((value, ctx) => {
+  // 托管定价下没有 Billing API 的等价创建接口：
+  // 真实计费适配器完全依赖 Partner API 查询订阅，缺配置会静默退化为「永远 FREE」，
+  // 因此在启动阶段直接拒绝，而不是等到线上计费出错。
+  if (value.BILLING_ADAPTER !== "shopify") return;
+
+  const required = [
+    ["SHOPIFY_PARTNER_ID", value.SHOPIFY_PARTNER_ID],
+    ["SHOPIFY_PARTNER_API_TOKEN", value.SHOPIFY_PARTNER_API_TOKEN],
+    ["SHOPIFY_APP_GID", value.SHOPIFY_APP_GID],
+    ["SHOPIFY_APP_HANDLE", value.SHOPIFY_APP_HANDLE],
+  ] as const;
+
+  for (const [name, current] of required) {
+    if (!current) {
+      ctx.addIssue({
+        code: "custom",
+        path: [name],
+        message: `${name} is required when BILLING_ADAPTER=shopify (Shopify App Pricing reads subscriptions from the Partner API)`,
+      });
+    }
+  }
 });
 
 /**

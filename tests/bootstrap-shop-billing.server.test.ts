@@ -66,7 +66,6 @@ function makeMockBucket(overrides: Partial<{
     id: overrides.id ?? 'bucket-001',
     shopId: overrides.shopId ?? 'shop-001',
     billingSubscriptionId: overrides.billingSubscriptionId ?? 'sub-001',
-    overagePackPurchaseId: null,
     bucketType: overrides.bucketType ?? 'WELCOME',
     status: 'ACTIVE',
     cycleKey: overrides.cycleKey ?? 'WELCOME:INSTALL',

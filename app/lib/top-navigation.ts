@@ -30,7 +30,7 @@ function fallbackAnchorClick(url: string): void {
  * 使用 window.open(url, "_top") 而非 window.top.location.assign，
  * 前者仅请求导航、无需读取跨域 Location 对象，可通过浏览器同源策略检查。
  *
- * @param url 完整的 https 跳转地址（Shopify confirmationUrl）
+ * @param url 完整的 https 跳转地址（如 Shopify 托管的方案选择页）
  */
 export function openTopLevel(url: string): void {
   assertHttpUrl(url);

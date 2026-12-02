@@ -2,7 +2,8 @@
  * File: tests/unit/billing/consumption-order.test.ts
  * Purpose: 额度消费顺序排序（server/modules/billing/credit/consumption-order.ts）单元测试。
  *          消费顺序规格（§4.9.4）：
- *          1. Included family（最早到期优先）→ 2. WELCOME → 3. OVERAGE_PACK
+ *          1. Included family（最早到期优先）→ 2. WELCOME
+ *          （超额包已下线，OVERAGE_PACK 权重 30 仅作历史遗留键保留，无该类型桶）
  *          Included family 内部：expiresAt ASC（null 最后）→ effectiveAt ASC → createdAt ASC
  */
 import { describe, expect, it } from 'vitest';

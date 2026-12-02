@@ -414,7 +414,7 @@ async function applyUpgradeToPaid(
  * 1. 关闭增量扫描（incrementalScanEnabled = false）
  * 2. 补发当月 FREE_MONTHLY_INCLUDED(25)，如果不存在
  * 3. 旧付费 included 桶（MONTHLY / ANNUAL_INCLUDED）保持原到期，不做保留/延期
- * 4. 保留历史 WELCOME、OVERAGE_PACK（不删除）
+ * 4. 保留历史 WELCOME 桶（不删除；超额包已下线，存量 OVERAGE_PACK 桶同样保持不动）
  */
 async function applyDowngradeToFree(
   shopId: string,

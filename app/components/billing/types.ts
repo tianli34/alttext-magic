@@ -9,23 +9,6 @@ export type PlanKey = 'FREE' | 'STARTER' | 'GROWTH' | 'PRO' | 'MAX';
 /** 计费周期 */
 export type BillingInterval = 'MONTHLY' | 'ANNUAL';
 
-/** 单条购买记录 */
-export interface RecentPurchase {
-  packKey: string;
-  amount: number;
-  price: number;
-  currency: string;
-  createdAt: string;
-}
-
-/** 超额包摘要 */
-export interface OveragePackSummary {
-  packCode: string;
-  credits: number;
-  priceCents: number;
-  displayPrice: string;
-}
-
 /** 计划配置摘要 */
 export interface PlanSummary {
   planKey: PlanKey;
@@ -45,15 +28,12 @@ export interface BillingSummaryResponse {
   includedRemaining: number;
   /** 当前生效周期 included 发放总量 */
   includedGranted: number;
-  /** 全部有效额度桶（included + welcome + 超额包）的发放总量，进度条分母 */
+  /** 全部有效额度桶（included + welcome）的发放总量，进度条分母 */
   totalGranted: number;
   includedPeriodType: string;
   welcomeRemaining: number;
-  overagePackRemaining: number;
   totalRemaining: number;
-  recentPurchases: RecentPurchase[];
   plans: PlanSummary[];
-  overagePacks: OveragePackSummary[];
 }
 
 /** 额度桶类型（与后端 CreditBucketType 对齐） */
@@ -62,6 +42,7 @@ export type CreditBucketTypeKey =
   | 'MONTHLY_INCLUDED'
   | 'ANNUAL_INCLUDED'
   | 'WELCOME'
+  /** 历史遗留：超额包已下线，仅为与后端枚举对齐保留 */
   | 'OVERAGE_PACK';
 
 /** 额度明细选项卡 */
@@ -125,14 +106,9 @@ export interface BillingConsumptionsResponse {
 
 /** POST /api/billing/change-plan 响应体 */
 export interface ChangePlanResponse {
-  confirmationUrl?: string;
-  success?: boolean;
-  cancelledSubscription?: boolean;
+  /** Shopify 托管方案选择页地址（顶层跳转） */
+  redirectUrl?: string;
   error?: string;
-}
-
-/** POST /api/billing/purchase-pack 响应体 */
-export interface PurchasePackResponse {
-  confirmationUrl?: string;
-  error?: string;
+  /** 失败分类：CONFIG_MISSING / INTERNAL */
+  code?: string;
 }

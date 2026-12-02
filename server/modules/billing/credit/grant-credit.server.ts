@@ -36,11 +36,9 @@ export interface GrantCreditBucketParams {
   expiresAt?: Date | null;
   /** 关联订阅 ID（可选） */
   billingSubscriptionId?: string | null;
-  /** 关联超额包 ID（可选） */
-  overagePackPurchaseId?: string | null;
   /** 来源标识（写入 metadata，如 "subscription"、"welcome"） */
   source?: string;
-  /** 来源引用（写入 metadata，如订阅 ID / 超额包 ID） */
+  /** 来源引用（写入 metadata，如订阅 ID） */
   sourceRef?: string;
   /** Ledger reason 字段 */
   reason?: string;
@@ -97,7 +95,6 @@ export async function grantCreditBucket(
     effectiveAt,
     expiresAt,
     billingSubscriptionId,
-    overagePackPurchaseId,
     source,
     sourceRef,
     reason,
@@ -177,7 +174,6 @@ export async function grantCreditBucket(
           expiresAt: expiresAt ?? null,
           activatedAt: now,
           billingSubscriptionId: billingSubscriptionId ?? null,
-          overagePackPurchaseId: overagePackPurchaseId ?? null,
         },
       });
 

@@ -1,0 +1,364 @@
+1
+00:00:00,000 --> 00:00:03,500
+Twelve thousand product photos.
+A few hundred have alt text.
+
+2
+00:00:03,500 --> 00:00:08,000
+That gap is invisible on your storefront
+
+3
+00:00:08,000 --> 00:00:12,000
+— and it's costing you traffic every single day.
+
+4
+00:00:12,000 --> 00:00:17,000
+It starts in the Shopify App Store.
+Search for alt text, hit install,
+
+5
+00:00:17,000 --> 00:00:22,000
+and that's the entire setup — no theme edits,
+no code,
+
+6
+00:00:22,000 --> 00:00:27,000
+no CSV exports, no developer.
+The app installs straight into your admin,
+
+7
+00:00:27,000 --> 00:00:32,000
+next to the products you already manage.
+
+8
+00:00:32,000 --> 00:00:37,500
+Approve the permissions and you land inside the app.
+
+9
+00:00:37,500 --> 00:00:44,000
+Notice what we asked for: catalog access,
+so we can read your images
+
+10
+00:00:44,000 --> 00:00:50,000
+and write alt text back to them.
+Nothing about orders, nothing about customers,
+
+11
+00:00:50,000 --> 00:00:54,000
+nothing that touches your storefront theme.
+Least privilege, on purpose.
+
+12
+00:00:54,000 --> 00:01:00,000
+First launch is a single page.
+It spells out exactly what will be read
+
+13
+00:01:00,000 --> 00:01:06,000
+and exactly what will be changed,
+and it asks you to confirm.
+
+14
+00:01:06,000 --> 00:01:12,000
+Then you choose which image types to cover —
+product media,
+
+15
+00:01:12,000 --> 00:01:18,000
+collection banners, article covers, files.
+
+16
+00:01:18,000 --> 00:01:20,000
+All four by default — narrow it later in settings.
+
+17
+00:01:20,000 --> 00:01:22,000
+Confirm, and the first scan starts.
+
+18
+00:01:22,000 --> 00:01:28,000
+The scan runs on Shopify's Bulk Operations API,
+not on a scraper.
+
+19
+00:01:28,000 --> 00:01:35,000
+That matters: a catalog this size can't time out,
+and it can't get rate limited halfway through.
+
+20
+00:01:35,000 --> 00:01:41,000
+Watch the stages — products first,
+then collections, articles, and files.
+
+21
+00:01:41,000 --> 00:01:47,000
+Every stage reports back live:
+found, processed, remaining.
+
+22
+00:01:47,000 --> 00:01:53,000
+That's not a progress bar we invented;
+it's the actual job state on Shopify's side.
+
+23
+00:01:53,000 --> 00:01:59,000
+It's the same pipeline Shopify uses for exports,
+so scale stops being the problem it usually is.
+
+24
+00:01:59,000 --> 00:02:02,000
+No CSV, no zip file, no manual upload.
+
+25
+00:02:02,000 --> 00:02:07,000
+You don't have to babysit it.
+Close the tab, go work on something else.
+
+26
+00:02:07,000 --> 00:02:13,000
+The job keeps running on the server,
+and when you come back,
+
+27
+00:02:13,000 --> 00:02:19,000
+the dashboard reattaches to the same scan —
+pick up exactly where it was.
+
+28
+00:02:19,000 --> 00:02:22,000
+Nothing restarts, nothing is lost.
+
+29
+00:02:22,000 --> 00:02:27,000
+Here's what came back.
+Your catalog, split four ways:
+
+30
+00:02:27,000 --> 00:02:33,000
+images with no alt text, images already optimized,
+
+31
+00:02:33,000 --> 00:02:39,000
+decorative images that should be skipped,
+and everything waiting for review.
+
+32
+00:02:39,000 --> 00:02:44,000
+One ring, one honest number.
+
+33
+00:02:44,000 --> 00:02:50,000
+This is the part of your store a search engine
+currently cannot read — and it's usually the majority.
+
+34
+00:02:50,000 --> 00:02:52,000
+Click any group and you're in the queue for it.
+
+35
+00:02:52,000 --> 00:02:56,000
+One thing before we go further.
+Nothing on your store has changed.
+
+36
+00:02:56,000 --> 00:03:00,000
+The scan is read-only, by design.
+
+37
+00:03:00,000 --> 00:03:04,000
+No alt text is written until you say so.
+
+38
+00:03:04,000 --> 00:03:09,000
+Process Everything starts with a pre-flight,
+not with a charge.
+
+39
+00:03:09,000 --> 00:03:16,000
+It tells you how many images need alt text,
+how many drafts are sitting there ready to publish,
+
+40
+00:03:16,000 --> 00:03:22,000
+and what the run will cost in credits.
+
+41
+00:03:22,000 --> 00:03:27,000
+You see all of it before you commit —
+and you can back out for free.
+
+42
+00:03:27,000 --> 00:03:32,000
+That's the whole dialog: counts, cost, confirm.
+
+43
+00:03:32,000 --> 00:03:38,000
+Then it generates.
+Each image is read on its own —
+
+44
+00:03:38,000 --> 00:03:46,000
+the product, the variant, the collection it belongs to,
+the copy around it —
+
+45
+00:03:46,000 --> 00:03:53,000
+so the description matches what's actually in the photo,
+in your store's language and tone.
+
+46
+00:03:53,000 --> 00:03:59,000
+Drafts stream in as they finish,
+so you're never staring at a spinner wondering if it's alive.
+
+47
+00:03:59,000 --> 00:04:08,000
+And every draft is checked against your product data
+before it's kept: it cannot invent
+
+48
+00:04:08,000 --> 00:04:15,000
+a material, a colour, or a claim that isn't there.
+
+49
+00:04:15,000 --> 00:04:20,000
+If the model can't verify it, it doesn't ship.
+
+50
+00:04:20,000 --> 00:04:25,000
+Candidates is your review queue —
+nothing publishes from here by accident.
+
+51
+00:04:25,000 --> 00:04:31,000
+Filter by image group or by status,
+read the draft next to the actual photo,
+
+52
+00:04:31,000 --> 00:04:37,000
+and edit anything that doesn't sound like your brand.
+
+53
+00:04:37,000 --> 00:04:42,000
+Select the ones you're happy with, or select all of them.
+
+54
+00:04:42,000 --> 00:04:46,000
+Full control, before anything is public.
+
+55
+00:04:46,000 --> 00:04:50,000
+It's a five-minute pass, not a rewrite.
+
+56
+00:04:50,000 --> 00:04:55,000
+Some images don't need alt text at all —
+a divider, a background texture,
+
+57
+00:04:55,000 --> 00:05:00,000
+a purely decorative banner.
+Mark those decorative once, and the app stops asking.
+
+58
+00:05:00,000 --> 00:05:04,000
+That's accessibility done properly, not blindly.
+
+59
+00:05:04,000 --> 00:05:08,000
+Good alt text is not "more alt text".
+
+60
+00:05:08,000 --> 00:05:13,000
+Now publish. Before a single record changes,
+you get the blast radius:
+
+61
+00:05:13,000 --> 00:05:19,000
+which images, which collections, which articles,
+how many pages will be touched.
+
+62
+00:05:19,000 --> 00:05:26,000
+Confirm, and it writes through the Shopify API —
+straight into the same alt field your theme already reads.
+
+63
+00:05:26,000 --> 00:05:32,000
+Not a template, not a script.
+
+64
+00:05:32,000 --> 00:05:37,000
+The write-back runs in locked batches.
+
+65
+00:05:37,000 --> 00:05:44,000
+A double click can't publish the same image twice,
+and a failed batch retries without duplicating work —
+
+66
+00:05:44,000 --> 00:05:50,000
+so the record stays clean even when the network doesn't cooperate.
+
+67
+00:05:50,000 --> 00:05:55,000
+Progress streams in as each image is updated,
+
+68
+00:05:55,000 --> 00:05:58,000
+and you can keep working in admin the whole time.
+
+69
+00:05:58,000 --> 00:06:03,000
+And here's the proof — the same product,
+in Shopify admin, untouched by us.
+
+70
+00:06:03,000 --> 00:06:08,000
+The alt text is saved on the file itself.
+
+71
+00:06:08,000 --> 00:06:14,000
+Which means it follows that image everywhere it appears:
+
+72
+00:06:14,000 --> 00:06:20,000
+the product page, the collection, the search result,
+Google Images. One write, every surface.
+
+73
+00:06:20,000 --> 00:06:26,000
+History logs every write with before and after,
+so nothing here is a black box.
+
+74
+00:06:26,000 --> 00:06:33,000
+Billing stays simple: your plan carries
+a monthly allowance of generations,
+
+75
+00:06:33,000 --> 00:06:39,000
+and if you run out mid-month, a top-up pack
+gets you through without changing plans.
+
+76
+00:06:39,000 --> 00:06:44,000
+Credits are spent on drafts that are actually produced.
+
+77
+00:06:44,000 --> 00:06:49,000
+Install, scan, generate, publish.
+That's the whole loop —
+
+78
+00:06:49,000 --> 00:06:55,000
+every product photo becomes something a search engine can read,
+
+79
+00:06:55,000 --> 00:06:59,000
+and every new product can join it in one click.
+
+80
+00:06:59,000 --> 00:07:02,000
+AltText Magic, on the Shopify App Store.

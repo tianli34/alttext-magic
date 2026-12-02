@@ -133,7 +133,6 @@ export interface PreflightResult {
   enough: boolean;
   includedRemaining: number;
   welcomeRemaining: number;
-  overagePackRemaining: number;
   totalRemaining: number;
   currentPlan: string;
   allocation: Array<{ bucketType: string; amount: number }>;
@@ -584,14 +583,13 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
           code?: string;
         }>(response);
 
-        // 额度不足 → 回填余额详情，停留确认弹窗展示不足引导（Upgrade / Buy Pack）
+        // 额度不足 → 回填余额详情，停留确认弹窗展示不足引导（升级套餐）
         if (response.status === 409 && body.error === "INSUFFICIENT_CREDIT") {
           setPreflightResult({
             estimatedCredits: body.estimatedCredits ?? candidateIdsRef.current.length,
             enough: false,
             includedRemaining: body.includedRemaining ?? 0,
             welcomeRemaining: body.welcomeRemaining ?? 0,
-            overagePackRemaining: body.overagePackRemaining ?? 0,
             totalRemaining: body.totalRemaining ?? 0,
             currentPlan: body.currentPlan ?? "FREE",
             allocation: body.allocation ?? [],

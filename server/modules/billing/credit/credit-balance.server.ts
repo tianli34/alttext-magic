@@ -10,7 +10,6 @@
  * ### 消费顺序（§4.9.4）
  * 1. Included family（按 expiresAt ASC 消耗）
  * 2. WELCOME
- * 3. OVERAGE_PACK
  */
 
 import type { PrismaClient, CreditBucket } from '@prisma/client';
@@ -55,17 +54,15 @@ export interface CreditBalanceResult {
   /** included family 当前生效周期的发放总量（含已耗尽桶） */
   includedGranted: number;
   /**
-   * 全部有效额度桶的发放总量（included + welcome + overage pack，含已耗尽桶）。
+   * 全部有效额度桶的发放总量（included + welcome，含已耗尽桶）。
    * 与 totalRemaining 相减即为「已使用额度」，用作进度条的真实分母，
-   * 避免 included 用尽而 welcome / 超额包仍有余额时进度条显示 100%。
+   * 避免 included 用尽而 welcome 仍有余额时进度条显示 100%。
    */
   totalGranted: number;
   /** included 周期类型（FREE 视为 MONTHLY） */
   includedPeriodType: IncludedPeriodType;
   /** 欢迎额度剩余 */
   welcomeRemaining: number;
-  /** 超额包剩余 */
-  overagePackRemaining: number;
   /** 总剩余 */
   totalRemaining: number;
   /** 按消费顺序排列的可消费桶 */
@@ -206,7 +203,6 @@ export async function getSpendableBuckets(
  * - includedRemaining: included family 总剩余
  * - includedPeriodType: MONTHLY | ANNUAL
  * - welcomeRemaining: 欢迎额度总剩余
- * - overagePackRemaining: 超额包总剩余
  * - totalRemaining: 总剩余
  * - buckets: 按消费顺序排列的可消费桶
  *
@@ -223,24 +219,21 @@ export async function getCreditBalance(
 
   let includedRemaining = 0;
   let welcomeRemaining = 0;
-  let overagePackRemaining = 0;
 
   for (const b of buckets) {
     if (isIncludedFamily(b.bucketType)) {
       includedRemaining += b.remainingAmount;
     } else if (b.bucketType === 'WELCOME') {
       welcomeRemaining += b.remainingAmount;
-    } else if (b.bucketType === 'OVERAGE_PACK') {
-      overagePackRemaining += b.remainingAmount;
     }
   }
 
-  const totalRemaining = includedRemaining + welcomeRemaining + overagePackRemaining;
+  const totalRemaining = includedRemaining + welcomeRemaining;
   const includedPeriodType = inferIncludedPeriodType(buckets);
   const { includedGranted, totalGranted } = await getGrantedTotals(shopId, client);
 
   log.debug(
-    { shopId, totalRemaining, includedRemaining, includedGranted, totalGranted, welcomeRemaining, overagePackRemaining },
+    { shopId, totalRemaining, includedRemaining, includedGranted, totalGranted, welcomeRemaining },
     '余额计算完成',
   );
 
@@ -250,7 +243,6 @@ export async function getCreditBalance(
     totalGranted,
     includedPeriodType,
     welcomeRemaining,
-    overagePackRemaining,
     totalRemaining,
     buckets,
   };
@@ -264,7 +256,7 @@ export async function getCreditBalance(
 export interface GrantedTotals {
   /** included family 当前生效周期的发放总量 */
   includedGranted: number;
-  /** 全部有效桶（included + welcome + overage pack）的发放总量 */
+  /** 全部有效桶（included + welcome）的发放总量 */
   totalGranted: number;
 }
 
@@ -315,7 +307,6 @@ async function getGrantedTotals(
  * 按 §4.9.4 消费顺序逐桶分配：
  * 1. Included family（按 expiresAt ASC）
  * 2. WELCOME
- * 3. OVERAGE_PACK
  *
  * 如果 totalRemaining >= amount，则 enough = true，且分配总额等于请求额度。
  * 如果 totalRemaining < amount，则 enough = false，分配所有可分配额度。

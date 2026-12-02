@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AltText Magic — App Store screenshots 1600×900</title>
+<style>
+  :root{
+    --ink:#15141B;
+    --muted:#6B6573;
+    --faint:#938D9C;
+    --line:#E9E6DF;
+    --bg:#FAFAF8;
+    --card:#FFFFFF;
+    --indigo:#4F46E5;
+    --indigo-deep:#3B33B0;
+    --green:#2F7D5B;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:1600px;height:900px;overflow:hidden}
+  body{
+    font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+    background:var(--bg);color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+  }
+  body[data-scene="1"] .scene:not(#s1),
+  body[data-scene="2"] .scene:not(#s2),
+  body[data-scene="3"] .scene:not(#s3){display:none}
+
+  .app{display:flex;height:900px}
+
+  /* ---------- 左侧应用导航 ---------- */
+  aside{
+    width:238px;flex:none;background:#FBFBF9;border-right:1px solid var(--line);
+    padding:26px 16px;
+  }
+  .brand{display:flex;align-items:center;gap:11px;padding:0 8px 26px}
+  .mark{
+    width:34px;height:34px;border-radius:10px;flex:none;
+    background:linear-gradient(150deg,#6D5CE7,#3B2C9E);
+    display:grid;place-items:center;
+  }
+  .brand span{font-size:16px;font-weight:600;letter-spacing:-.01em}
+  .nav{display:flex;flex-direction:column;gap:3px}
+  .nav a{
+    display:flex;align-items:center;gap:11px;
+    height:42px;padding:0 12px;border-radius:10px;
+    font-size:15px;color:#4A4458;text-decoration:none;
+  }
+  .nav a.on{background:#EDEBFB;color:var(--indigo-deep);font-weight:600}
+  .dot{width:16px;height:16px;border-radius:5px;background:#DDD9E6;flex:none}
+  .nav a.on .dot{background:var(--indigo)}
+
+  /* ---------- 主区域 ---------- */
+  main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .topbar{
+    height:82px;flex:none;display:flex;align-items:center;justify-content:space-between;
+    padding:0 34px;border-bottom:1px solid var(--line);background:#fff;
+  }
+  .title{font-size:23px;font-weight:600;letter-spacing:-.015em}
+  .title small{display:block;font-size:14px;font-weight:400;color:var(--muted);margin-top:5px}
+  .actions{display:flex;align-items:center;gap:12px}
+  .btn{
+    height:44px;padding:0 18px;border-radius:10px;font-size:15px;font-weight:600;
+    display:inline-flex;align-items:center;gap:8px;
+  }
+  .btn.ghost{background:#fff;border:1px solid #D9D5CD;color:#2C2733}
+  .btn.primary{background:var(--indigo);color:#fff;box-shadow:0 4px 12px rgba(79,70,229,.28)}
+
+  .body{padding:26px 34px 30px;display:flex;flex-direction:column;gap:20px;overflow:hidden;flex:1;min-height:0}
+  .scene{flex:1;min-height:0;display:flex;flex-direction:column}
+
+  /* ---------- 指标卡 ---------- */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .stat{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:20px 22px;
+  }
+  .stat .k{font-size:14px;color:var(--muted)}
+  .stat .v{font-size:38px;font-weight:650;letter-spacing:-.03em;margin-top:8px;line-height:1}
+  .stat .t{font-size:13px;color:var(--faint);margin-top:10px}
+  .stat .v em{font-style:normal;font-size:17px;font-weight:600;color:var(--muted);margin-left:6px}
+
+  /* ---------- 表格卡 ---------- */
+  .panel{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    overflow:hidden;display:flex;flex-direction:column;
+  }
+  .panel-head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:18px 24px;border-bottom:1px solid var(--line);
+  }
+  .panel-head h3{font-size:17px;font-weight:600;letter-spacing:-.01em}
+  .panel-head .hint{font-size:14px;color:var(--muted)}
+
+  .trow{
+    display:grid;grid-template-columns:1.6fr .7fr .9fr 1.5fr;
+    align-items:center;gap:16px;padding:30px 24px;border-bottom:1px solid #F3F1EB;
+    font-size:16px;
+  }
+  .trow.tall{padding:34px 24px}
+  /* 行按可用高度均分，避免底部露白或被裁切 */
+  .trow:not(.hdr){flex:1 1 auto;min-height:0}
+  .trow.total{
+    border-bottom:0;border-top:1px solid var(--line);background:#FCFBF9;
+    font-weight:600;margin-top:auto;
+  }
+  .trow.total .num{color:#1F1B27;font-weight:650}
+  .trow:last-child{border-bottom:0}
+  .trow.hdr{
+    font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--faint);
+    text-transform:uppercase;padding:12px 24px;background:#FCFBF9;
+  }
+  .src{display:flex;align-items:center;gap:12px;font-weight:600}
+  .sq{width:34px;height:34px;border-radius:9px;background:#F0EEE8;flex:none;display:grid;place-items:center}
+  .num{font-variant-numeric:tabular-nums;color:#3A3444}
+  .bar{height:8px;border-radius:4px;background:#EFEDE7;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#6D5CE7,#8B7BF0)}
+  .barwrap{display:flex;align-items:center;gap:12px}
+  .barwrap b{font-size:14px;font-weight:600;color:#3A3444;min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+
+  /* ---------- 候选审核 ---------- */
+  .chips{display:flex;gap:10px}
+  .chip{
+    height:36px;padding:0 15px;border-radius:999px;font-size:14px;font-weight:600;
+    display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid #D9D5CD;color:#4A4458;
+  }
+  .chip.on{background:#EDEBFB;border-color:#CFC9F8;color:var(--indigo-deep)}
+
+  .crow{
+    display:grid;grid-template-columns:52px 232px 1fr 132px;
+    align-items:center;gap:18px;padding:13px 24px;border-bottom:1px solid #F3F1EB;
+  }
+  .crow:last-child{border-bottom:0}
+  .thumb{width:52px;height:52px;border-radius:11px}
+  .pname{font-size:16px;font-weight:600;letter-spacing:-.01em}
+  .phandle{font-size:13px;color:var(--faint);margin-top:4px}
+  .altbox{
+    display:flex;align-items:center;gap:10px;
+    border:1px solid #E0DCD4;border-radius:10px;padding:11px 13px;background:#FDFCFA;
+  }
+  .altbox span{font-size:15px;color:#2B2633;line-height:1.35}
+  .spark{flex:none;width:15px;height:15px;border-radius:4px;background:#EDEBFB;display:grid;place-items:center}
+  .toggle{display:flex;align-items:center;gap:9px;justify-content:flex-end}
+  .sw2{width:40px;height:23px;border-radius:999px;background:#E4E1DA;position:relative;flex:none}
+  .sw2 i{position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+  .sw2.on{background:var(--indigo)}
+  .sw2.on i{left:20px}
+  .tlabel{font-size:13px;color:var(--muted)}
+
+  /* ---------- 状态徽标 ---------- */
+  .badge{
+    display:inline-flex;align-items:center;gap:7px;
+    font-size:13px;font-weight:600;border-radius:999px;padding:6px 12px;
+  }
+  .badge.ok{background:#E7F4EC;color:var(--green)}
+  .badge.run{background:#EDEBFB;color:var(--indigo-deep)}
+  .badge.wait{background:#FBF0DC;color:#8A5B12}
+
+  .foot-note{font-size:14px;color:var(--faint);padding:0 4px}
+</style>
+</head>
+<body data-scene="1">
+<div class="app">
+  <aside>
+    <div class="brand">
+      <div class="mark">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+          <rect x="3.2" y="4.6" width="13.6" height="11.2" rx="2.6" stroke="#fff" stroke-width="1.9" opacity=".93"/>
+          <circle cx="7.6" cy="8.6" r="1.4" fill="#fff" opacity=".93"/>
+          <path d="M4.6 14.2l4.1-3.6 3.4 3.2" stroke="#fff" stroke-width="1.9" stroke-linecap="round" opacity=".93"/>
+          <path d="M18.2 2.6l.78 2.02 2.02.78-2.02.78-.78 2.02-.78-2.02L15.4 5.4l2.02-.78z" fill="#FBE08A"/>
+        </svg>
+      </div>
+      <span>AltText Magic</span>
+    </div>
+    <nav class="nav">
+      <a class="on" id="nav-home"><i class="dot"></i>Dashboard</a>
+      <a id="nav-cand"><i class="dot"></i>Candidates</a>
+      <a id="nav-hist"><i class="dot"></i>History</a>
+      <a><i class="dot"></i>Billing</a>
+      <a><i class="dot"></i>Settings</a>
+    </nav>
+  </aside>
+
+  <main>
+    <!-- ============ 场景 1：扫描结果 ============ -->
+    <section class="scene" id="s1">
+      <div class="topbar">
+        <div class="title">Scan results<small>Last scan finished 12 minutes ago · 4 sources</small></div>
+        <div class="actions">
+          <span class="btn ghost">Scan store</span>
+          <span class="btn primary">Generate alt text</span>
+        </div>
+      </div>
+      <div class="body">
+        <div class="stats">
+          <div class="stat">
+            <div class="k">Images found</div>
+            <div class="v">1,742</div>
+            <div class="t">Across products, files, collections and blog articles</div>
+          </div>
+          <div class="stat">
+            <div class="k">Missing alt text</div>
+            <div class="v">1,306<em>75%</em></div>
+            <div class="t">Ready to generate in a single batch</div>
+          </div>
+          <div class="stat">
+            <div class="k">Marked decorative</div>
+            <div class="v">148</div>
+            <div class="t">Skipped automatically, no credits used</div>
+          </div>
+        </div>
+
+        <div class="panel" style="flex:1">
+          <div class="panel-head">
+            <h3>Image sources</h3>
+            <span class="hint">Coverage = images that already have alt text</span>
+          </div>
+          <div class="trow hdr">
+            <div>Source</div><div>Images</div><div>Missing alt text</div><div>Coverage</div>
+          </div>
+          <div class="trow tall">
+            <div class="src"><i class="sq">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 7.5h16M4 12h16M4 16.5h10" stroke="#8B8595" stroke-width="2" stroke-linecap="round"/></svg>
+            </i>Product media</div>
+            <div class="num">942</div>
+            <div class="num">712</div>
+            <div class="barwrap"><div class="bar" style="flex:1"><i style="width:24%"></i></div><b>24%</b></div>
+          </div>
+          <div class="trow tall">
+            <div class="src"><i class="sq">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M6 3.5h7l5 5v12h-12z" stroke="#8B8595" stroke-width="2" stroke-linejoin="round"/></svg>
+            </i>Files</div>
+            <div class="num">486</div>
+            <div class="num">402</div>
+            <div class="barwrap"><div class="bar" style="flex:1"><i style="width:17%"></i></div><b>17%</b></div>
+          </div>
+          <div class="trow tall">
+            <div class="src"><i class="sq">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="7" height="7" rx="1.6" stroke="#8B8595" stroke-width="2"/><rect x="13" y="13" width="7" height="7" rx="1.6" stroke="#8B8595" stroke-width="2"/></svg>
+            </i>Collection covers</div>
+            <div class="num">174</div>
+            <div class="num">121</div>
+            <div class="barwrap"><div class="bar" style="flex:1"><i style="width:30%"></i></div><b>30%</b></div>
+          </div>
+          <div class="trow tall">
+            <div class="src"><i class="sq">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 5h14v14H5z" stroke="#8B8595" stroke-width="2"/><path d="M8 9h8M8 13h5" stroke="#8B8595" stroke-width="2" stroke-linecap="round"/></svg>
+            </i>Blog articles</div>
+            <div class="num">140</div>
+            <div class="num">71</div>
+            <div class="barwrap"><div class="bar" style="flex:1"><i style="width:49%"></i></div><b>49%</b></div>
+          </div>
+          <div class="trow total">
+            <div class="src">All sources</div>
+            <div class="num">1,742</div>
+            <div class="num">1,306</div>
+            <div class="barwrap"><div class="bar" style="flex:1"><i style="width:25%"></i></div><b>25%</b></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 场景 2：候选审核 ============ -->
+    <section class="scene" id="s2">
+      <div class="topbar">
+        <div class="title">Candidates<small>48 drafts ready for review · batch #318</small></div>
+        <div class="actions">
+          <span class="btn ghost">Mark decorative</span>
+          <span class="btn primary">Publish 48 images</span>
+        </div>
+      </div>
+      <div class="body">
+        <div class="chips">
+          <span class="chip on">All 48</span>
+          <span class="chip">Needs review 12</span>
+          <span class="chip">Decorative 8</span>
+        </div>
+
+        <div class="panel" style="flex:1">
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#D9B79B,#B4755A)"></div>
+            <div>
+              <div class="pname">Ceramic Mug — Sand Glaze</div>
+              <div class="phandle">MUG-SAND-12</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Ceramic mug in sand glaze, 12 oz, on a linen tablecloth.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#E7DCC6,#C6B693)"></div>
+            <div>
+              <div class="pname">Linen Shirt — Oatmeal</div>
+              <div class="phandle">SHIRT-OAT-04</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Oatmeal linen shirt with a relaxed collar, worn open.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#E4E2DC,#BDBAB2)"></div>
+            <div>
+              <div class="pname">Stoneware Vase — Chalk</div>
+              <div class="phandle">VASE-CHK-07</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Chalk-white stoneware vase, 24 cm tall, matte finish.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#CDD6C2,#8C9C7B)"></div>
+            <div>
+              <div class="pname">Soy Candle — Cedar</div>
+              <div class="phandle">CANDLE-CED</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Hand-poured soy candle in a cedar scent, 220 g amber jar.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#DDBBA8,#A9684A)"></div>
+            <div>
+              <div class="pname">Terracotta Planter — 6"</div>
+              <div class="phandle">PLANTER-206</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Unglazed terracotta planter, 6 inch, with a drainage saucer.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#E3C089,#B8843C)"></div>
+            <div>
+              <div class="pname">Ribbed Glass — Amber</div>
+              <div class="phandle">GLASS-AMB-02</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Ribbed amber glass tumbler, 300 ml, with a heavy base.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#D6D8DA,#9EA3A8)"></div>
+            <div>
+              <div class="pname">Wool Throw — Fog</div>
+              <div class="phandle">THROW-FOG-08</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Fog-grey wool throw, 130 × 180 cm, fringed edges.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#E2D6C3,#BFA57F)"></div>
+            <div>
+              <div class="pname">Kraft Notebook — A5</div>
+              <div class="phandle">NOTE-A5-KR</div>
+            </div>
+            <div class="altbox"><span class="spark">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#4F46E5"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span>Kraft paper A5 notebook, 96 dotted pages, lay-flat binding.</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2"><i></i></span></div>
+          </div>
+
+          <div class="crow">
+            <div class="thumb" style="background:linear-gradient(150deg,#E8E4EA,#C3BCCC)"></div>
+            <div>
+              <div class="pname">Summer lookbook — cover</div>
+              <div class="phandle">Collection · summer</div>
+            </div>
+            <div class="altbox" style="background:#F6F6F4;border-style:dashed"><span class="spark" style="background:#EDEAE4">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="#8B8595"><path d="M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z"/></svg>
+            </span><span style="color:#8B8595">Marked decorative — skipped</span></div>
+            <div class="toggle"><span class="tlabel">Decorative</span><span class="sw2 on"><i></i></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 场景 3：发布历史 ============ -->
+    <section class="scene" id="s3">
+      <div class="topbar">
+        <div class="title">History<small>Every published batch, with the images it changed</small></div>
+        <div class="actions">
+          <span class="btn ghost">Export CSV</span>
+        </div>
+      </div>
+      <div class="body">
+        <div class="panel" style="flex:1">
+          <div class="panel-head">
+            <h3>Published batches</h3>
+            <span class="hint">Credits used this month: 312 of 350</span>
+          </div>
+          <div class="trow hdr" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div>Batch</div><div>Published</div><div>Images</div><div>Status</div><div>Credits</div>
+          </div>
+          <div class="trow tall" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div class="src">#318</div><div>Today, 14:02</div><div class="num">48</div>
+            <div><span class="badge ok">Published</span></div><div class="num">48</div>
+          </div>
+          <div class="trow tall" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div class="src">#317</div><div>Today, 11:26</div><div class="num">120</div>
+            <div><span class="badge ok">Published</span></div><div class="num">120</div>
+          </div>
+          <div class="trow tall" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div class="src">#316</div><div>Yesterday, 18:41</div><div class="num">64</div>
+            <div><span class="badge ok">Published</span></div><div class="num">64</div>
+          </div>
+          <div class="trow tall" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div class="src">#315</div><div>Yesterday, 09:15</div><div class="num">80</div>
+            <div><span class="badge ok">Published</span></div><div class="num">80</div>
+          </div>
+          <div class="trow tall" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div class="src">#314</div><div>29 Nov, 16:30</div><div class="num">200</div>
+            <div><span class="badge run">Publishing</span></div><div class="num">200</div>
+          </div>
+          <div class="trow tall" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div class="src">#313</div><div>29 Nov, 10:08</div><div class="num">36</div>
+            <div><span class="badge wait">Reverted</span></div><div class="num">36</div>
+          </div>
+          <div class="trow tall" style="grid-template-columns:1.1fr 1.4fr .8fr 1fr .8fr">
+            <div class="src">#312</div><div>28 Nov, 15:52</div><div class="num">144</div>
+            <div><span class="badge ok">Published</span></div><div class="num">144</div>
+          </div>
+        </div>
+        <div class="foot-note">Alt text is written back to Shopify product media, files, collection covers and blog images.</div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  var s = new URLSearchParams(location.search).get('scene') || '1';
+  document.body.dataset.scene = s;
+  if (s === '2') document.getElementById('nav-cand').classList.add('on'),
+                 document.getElementById('nav-home').classList.remove('on');
+  if (s === '3') document.getElementById('nav-hist').classList.add('on'),
+                 document.getElementById('nav-home').classList.remove('on');
+</script>
+</body>
+</html>

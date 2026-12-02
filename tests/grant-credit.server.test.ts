@@ -39,7 +39,6 @@ function makeMockBucket(overrides: Partial<{
     id: overrides.id ?? 'bucket-001',
     shopId: overrides.shopId ?? 'shop-001',
     billingSubscriptionId: null,
-    overagePackPurchaseId: null,
     bucketType: overrides.bucketType ?? 'FREE_MONTHLY_INCLUDED',
     status: overrides.status ?? 'ACTIVE',
     cycleKey: overrides.cycleKey ?? 'FREE:2026-05',
@@ -510,9 +509,9 @@ async function run(): Promise<void> {
     await grantCreditBucket(
       {
         shopId: 'shop-test',
-        bucketType: 'OVERAGE_PACK',
+        bucketType: 'WELCOME',
         amount: 500,
-        cycleKey: 'OVERAGE:pack-001',
+        cycleKey: 'WELCOME:FIRST_PAID',
       },
       mockPrisma as never,
     );
@@ -521,7 +520,7 @@ async function run(): Promise<void> {
     const ld9 = capturedLedgerData!;
     assertEqual(
       ld9['idempotencyKey'],
-      'shop-test:OVERAGE_PACK:OVERAGE:pack-001:GRANT',
+      'shop-test:WELCOME:WELCOME:FIRST_PAID:GRANT',
       'idempotencyKey 格式正确',
     );
     console.log('  ✓ 验收：ledger idempotencyKey 格式正确');

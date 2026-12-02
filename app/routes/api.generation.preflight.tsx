@@ -4,7 +4,7 @@
  *          供 Phase 6 AI 生成管线使用，估算额度消耗并返回余额与预计消费顺序。
  *
  * 请求体: { candidateIds?: string[], count?: number }
- * 响应体: { estimatedCredits, enough, includedRemaining, welcomeRemaining, overagePackRemaining, totalRemaining, allocation }
+ * 响应体: { estimatedCredits, enough, includedRemaining, welcomeRemaining, totalRemaining, allocation }
  */
 import type { ActionFunctionArgs } from "react-router";
 import { z, ZodError } from "zod";
@@ -143,7 +143,6 @@ async function handlePreflight(request: Request): Promise<Response> {
     enough: allocationPlan.enough,
     includedRemaining: balance.includedRemaining,
     welcomeRemaining: balance.welcomeRemaining,
-    overagePackRemaining: balance.overagePackRemaining,
     totalRemaining: balance.totalRemaining,
     currentPlan: shop.currentPlan,
     allocation: mergedAllocation,
@@ -185,7 +184,6 @@ function mergeAllocationByType(
   const order: Record<string, number> = {
     MONTHLY_INCLUDED: 10,
     WELCOME: 20,
-    OVERAGE_PACK: 30,
   };
 
   const result = Array.from(map.entries()).map(([bucketType, amount]) => ({

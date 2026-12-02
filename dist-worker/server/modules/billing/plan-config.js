@@ -92,11 +92,6 @@ export function getInstallWelcomeCycleKey() {
 export function isPaidPlan(planKey) {
     return planKey !== 'FREE';
 }
-/** 判断指定计划是否可以购买超额包（所有计划均可购买） */
-export function canPurchaseOveragePack(planKey) {
-    const config = getPlanConfig(planKey);
-    return config.overagePacks.length > 0;
-}
 // ============================================================================
 // 欢迎额度查询
 // ============================================================================

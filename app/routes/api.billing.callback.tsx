@@ -1,14 +1,21 @@
 /**
  * File: app/routes/api.billing.callback.tsx
- * Purpose: GET /api/billing/callback —— Shopify 订阅确认回调。
- *          用户在 Shopify 确认支付后，Shopify 将用户重定向至此 URL。
- *          本路由调用统一的订阅同步服务，将 Shopify 侧订阅状态同步到本地。
+ * Purpose: GET /api/billing/callback —— 手动/兼容性订阅同步入口，并回跳计费页。
+ *
+ * ### 托管定价下的定位变化
+ * 旧流程中该路由是 Billing API 确认页的 returnUrl（确认后 Shopify 重定向至此）。
+ * 托管定价下订阅由 Shopify 托管方案页创建，回跳由应用内地址承载：
+ * - 主路径：`/app/billing?plan_handle=...`（见 app.billing.tsx loader）；
+ * - 本路由保留为兼容入口与手动触发点（例如运维排查后强制刷新一次状态）。
+ *
+ * 无论从哪条路径进入，同步本身都只查 Partner API：
+ * Shopify 不保证为托管定价订阅发送 APP_SUBSCRIPTIONS_UPDATE webhook。
  *
  * ### 流程
  * 1. 校验 returnUrl 带回的 shop 与 host，并以 DB 中的 Shop 记录确定店铺
  *    （顶层文档请求无会话令牌，不能使用 authenticate.admin）
  * 2. 调用 syncSubscriptionFromShopify 统一同步服务
- * 3. 同步发现变更时调用 applySubscriptionChangeFromSync 立即发放额度/作废旧桶
+ * 3. 同步发现变更时调用 applySubscriptionChangeFromSync 立即发放额度/保留旧桶
  * 4. 重定向到计费页面（携带同步结果参数）
  */
 import type { LoaderFunctionArgs } from "react-router";

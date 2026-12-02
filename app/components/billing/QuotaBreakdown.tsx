@@ -40,9 +40,9 @@ export function QuotaBreakdown({ data }: QuotaBreakdownProps) {
 
   const intervalLabel = data.billingInterval === 'ANNUAL' ? '年付' : '月付';
 
-  // 进度条分母：全部有效额度桶的发放总量（included + welcome + 超额包），
+  // 进度条分母：全部有效额度桶的发放总量（included + welcome），
   // 分子为该发放总量减去当前总剩余，即「已使用额度」。
-  // 这样 included 用尽但仍有欢迎额度 / 超额包时，进度条不会显示成 100%。
+  // 这样 included 用尽但仍有欢迎额度时，进度条不会显示成 100%。
   const planConfig = data.plans.find((p) => p.planKey === data.currentPlan);
   const configQuota = planConfig
     ? data.billingInterval === 'ANNUAL'
@@ -124,9 +124,6 @@ export function QuotaBreakdown({ data }: QuotaBreakdownProps) {
           />
           {data.welcomeRemaining > 0 && (
             <BalanceRow label="欢迎额度剩余" value={data.welcomeRemaining} tone="success" />
-          )}
-          {data.overagePackRemaining > 0 && (
-            <BalanceRow label="超额包剩余" value={data.overagePackRemaining} tone="warning" />
           )}
           <div
             style={{

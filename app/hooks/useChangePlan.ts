@@ -1,11 +1,11 @@
 /**
  * File: app/hooks/useChangePlan.ts
  * Purpose: POST /api/billing/change-plan 的 hook。
- *          成功返回 confirmationUrl 后自动跳转 Shopify 确认页。
+ *          托管定价下订阅只能由商家在 Shopify 方案页确认，
+ *          因此接口返回的是方案页地址，前端在顶层窗口打开即可。
  */
 import { useState, useCallback } from 'react';
 import type { PlanKey, BillingInterval, ChangePlanResponse } from '../components/billing/types';
-import { getEmbeddedHost } from '../lib/app-navigation';
 import { openTopLevel } from '../lib/top-navigation';
 import { parseJsonResponse } from '../lib/http-error';
 
@@ -14,7 +14,7 @@ interface UseChangePlanResult {
   changing: boolean;
   /** 错误信息 */
   changeError: string | null;
-  /** 发起计划变更 */
+  /** 发起计划变更（跳转 Shopify 托管的方案选择页） */
   changePlan: (plan: PlanKey, interval: BillingInterval) => Promise<void>;
 }
 
@@ -30,25 +30,21 @@ export function useChangePlan(): UseChangePlanResult {
       const response = await fetch('/api/billing/change-plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan, interval, host: getEmbeddedHost() }),
+        // 计划与周期仅用于日志：实际选择由商家在 Shopify 方案页完成
+        body: JSON.stringify({ plan, interval }),
       });
 
       const result = await parseJsonResponse<ChangePlanResponse>(response);
 
-      if (!response.ok || result.error) {
+      if (!response.ok || result.error || !result.redirectUrl) {
         throw new Error(result.error || `请求失败 (${response.status})`);
       }
 
-      // 付费计划：顶层跳转到 Shopify 确认页（嵌入 iframe 内不可直访 window.top.location）
-      if (result.confirmationUrl) {
-        openTopLevel(result.confirmationUrl);
-        return;
-      }
-
-      // Free 降级：不需要跳转，由调用方决定是否刷新
+      // 顶层跳转到 Shopify 托管方案页（嵌入 iframe 内不可直访 window.top.location）
+      openTopLevel(result.redirectUrl);
     } catch (err) {
       setChangeError(
-        err instanceof Error ? err.message : '计划变更失败，请重试',
+        err instanceof Error ? err.message : '无法打开 Shopify 方案页，请重试',
       );
       throw err;
     } finally {

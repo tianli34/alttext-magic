@@ -12,7 +12,6 @@ import {
   getFreeCycleKey,
   getInstallWelcomeCycleKey,
   isPaidPlan,
-  canPurchaseOveragePack,
   getInstallWelcomeCredits,
   getPaidWelcomeCredits,
   isValidPlanKey,
@@ -184,39 +183,11 @@ function run(): void {
     assertEqual(isPaidPlan('PRO'), true, 'isPaidPlan(PRO) === true');
     assertEqual(isPaidPlan('MAX'), true, 'isPaidPlan(MAX) === true');
 
-    assertEqual(canPurchaseOveragePack('FREE'), true, 'canPurchaseOveragePack(FREE) === true');
-    assertEqual(canPurchaseOveragePack('STARTER'), true, 'canPurchaseOveragePack(STARTER) === true');
-    assertEqual(canPurchaseOveragePack('MAX'), true, 'canPurchaseOveragePack(MAX) === true');
-
     console.log('  ✓ 布尔判断校验通过');
   }
 
   // ------------------------------------------------------------------
-  // 12. 超额包配置
-  // ------------------------------------------------------------------
-  {
-    const freePacks = getPlanConfig('FREE').overagePacks;
-    assertEqual(freePacks.length, 1, 'FREE overagePacks.length === 1');
-    assertEqual(freePacks[0].credits, 100, 'FREE overagePacks[0].credits === 100');
-    assertEqual(freePacks[0].priceCents, 299, 'FREE overagePacks[0].priceCents === 299');
-
-    const growthPacks = getPlanConfig('GROWTH').overagePacks;
-    assertEqual(growthPacks[0].credits, 200, 'GROWTH overagePacks[0].credits === 200');
-    assertEqual(growthPacks[0].priceCents, 499, 'GROWTH overagePacks[0].priceCents === 499');
-
-    const proPacks = getPlanConfig('PRO').overagePacks;
-    assertEqual(proPacks[0].credits, 400, 'PRO overagePacks[0].credits === 400');
-    assertEqual(proPacks[0].priceCents, 799, 'PRO overagePacks[0].priceCents === 799');
-
-    const maxPacks = getPlanConfig('MAX').overagePacks;
-    assertEqual(maxPacks[0].credits, 800, 'MAX overagePacks[0].credits === 800');
-    assertEqual(maxPacks[0].priceCents, 999, 'MAX overagePacks[0].priceCents === 999');
-
-    console.log('  ✓ 超额包配置校验通过');
-  }
-
-  // ------------------------------------------------------------------
-  // 13. 运行时校验
+  // 12. 运行时校验
   // ------------------------------------------------------------------
   {
     assertEqual(isValidPlanKey('FREE'), true, 'isValidPlanKey(FREE) === true');
@@ -229,7 +200,7 @@ function run(): void {
   }
 
   // ------------------------------------------------------------------
-  // 14. 异常场景
+  // 13. 异常场景
   // ------------------------------------------------------------------
   {
     console.log('  ✓ 异常场景校验通过');

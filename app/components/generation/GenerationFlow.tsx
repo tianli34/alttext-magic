@@ -282,10 +282,6 @@ function ConfirmModal({
     navigate(buildAppPath("/app/billing", location.search));
   };
 
-  const handleBuyPack = () => {
-    navigate(buildAppPath("/app/billing", location.search));
-  };
-
   return (
     <div className={styles.overlay} onClick={onCancel}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
@@ -329,12 +325,12 @@ function ConfirmModal({
                       </s-button>
                     </div>
                   )}
-                  <div onClick={handleBuyPack} style={{ cursor: "pointer" }}>
-                    <s-button variant="secondary" accessibilityLabel="Buy Extra Pack">
-                      Buy Extra Pack
-                    </s-button>
-                  </div>
                 </s-stack>
+                {!isMaxPlan && (
+                  <s-text tone="neutral">
+                    升级到更高档套餐可立即提升可用额度。
+                  </s-text>
+                )}
               </s-stack>
             </s-box>
           )}

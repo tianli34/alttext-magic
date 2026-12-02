@@ -5,20 +5,18 @@
  * 测试覆盖：
  *   A. consumption-order 排序逻辑
  *      1. included family 优先于 welcome
- *      2. welcome 优先于 overage pack
- *      3. 多个 included bucket 按 expiresAt ASC 排序
- *      4. expiresAt 为 null 的 included 排到最后
+ *      2. 多个 included bucket 按 expiresAt ASC 排序
+ *      3. expiresAt 为 null 的 included 排到最后
  *   B. getCreditBalance 分组余额
- *      5. 各分组余额正确汇总
- *      6. includedPeriodType 推断（MONTHLY / ANNUAL）
- *      7. 无桶时返回全零
+ *      4. 各分组余额正确汇总
+ *      5. includedPeriodType 推断（MONTHLY / ANNUAL）
+ *      6. 无桶时返回全零
  *   C. planCreditAllocation 额度分配
- *      8. 单桶足额分配
- *      9. 跨桶分配（included → welcome）
- *     10. 跨桶分配（included → welcome → overage）
- *     11. 额度不足时 enough = false
- *     12. amount <= 0 抛错
- *     13. shopId 为空抛错
+ *      7. 单桶足额分配
+ *      8. 跨桶分配（included → welcome）
+ *      9. 额度不足时 enough = false
+ *     10. amount <= 0 抛错
+ *     11. shopId 为空抛错
  *
  * Usage: npx tsx tests/credit-balance.server.test.ts
  */
@@ -81,7 +79,6 @@ function makeBucket(overrides: Partial<{
     id: overrides.id ?? 'bucket-001',
     shopId: 'shop-001',
     billingSubscriptionId: null,
-    overagePackPurchaseId: null,
     bucketType: overrides.bucketType ?? 'FREE_MONTHLY_INCLUDED',
     status: overrides.status ?? 'ACTIVE',
     cycleKey: 'FREE:2026-05',
@@ -150,21 +147,7 @@ async function run(): Promise<void> {
   }
 
   // ------------------------------------------------------------------
-  // A2. welcome 优先于 overage pack
-  // ------------------------------------------------------------------
-  {
-    const buckets = [
-      { bucketType: 'OVERAGE_PACK' as const, remainingAmount: 200, expiresAt: null, effectiveAt: new Date(), createdAt: new Date() },
-      { bucketType: 'WELCOME' as const, remainingAmount: 100, expiresAt: null, effectiveAt: new Date(), createdAt: new Date() },
-    ];
-    const sorted = sortBucketsByConsumptionOrder(buckets);
-    assertEqual(sorted[0].bucketType, 'WELCOME', 'A2: welcome 优先于 overage (position 0)');
-    assertEqual(sorted[1].bucketType, 'OVERAGE_PACK', 'A2: overage 排在第二位');
-    console.log('  ✓ 验收：welcome 优先于 overage pack');
-  }
-
-  // ------------------------------------------------------------------
-  // A3. 多个 included bucket 按 expiresAt ASC 排序
+  // A2. 多个 included bucket 按 expiresAt ASC 排序
   // ------------------------------------------------------------------
   {
     const early = new Date('2026-06-01T00:00:00Z');
@@ -175,13 +158,13 @@ async function run(): Promise<void> {
       { bucketType: 'FREE_MONTHLY_INCLUDED' as const, remainingAmount: 25, expiresAt: early, effectiveAt: new Date(), createdAt: new Date() },
     ];
     const sorted = sortBucketsByConsumptionOrder(buckets);
-    assertEqual(sorted[0].bucketType, 'FREE_MONTHLY_INCLUDED', 'A3: 早期到期的 included 排第一');
-    assertEqual(sorted[1].bucketType, 'ANNUAL_INCLUDED', 'A3: 晚期到期的 included 排第二');
+    assertEqual(sorted[0].bucketType, 'FREE_MONTHLY_INCLUDED', 'A2: 早期到期的 included 排第一');
+    assertEqual(sorted[1].bucketType, 'ANNUAL_INCLUDED', 'A2: 晚期到期的 included 排第二');
     console.log('  ✓ 验收：多个 included bucket 按 expiresAt ASC 排序');
   }
 
   // ------------------------------------------------------------------
-  // A4. expiresAt 为 null 的 included 排到最后
+  // A3. expiresAt 为 null 的 included 排到最后
   // ------------------------------------------------------------------
   {
     const expires = new Date('2026-06-01T00:00:00Z');
@@ -191,46 +174,26 @@ async function run(): Promise<void> {
       { bucketType: 'FREE_MONTHLY_INCLUDED' as const, remainingAmount: 25, expiresAt: expires, effectiveAt: new Date(), createdAt: new Date() },
     ];
     const sorted = sortBucketsByConsumptionOrder(buckets);
-    assertEqual(sorted[0].bucketType, 'FREE_MONTHLY_INCLUDED', 'A4: 有过期时间的 included 排第一');
-    assertEqual(sorted[1].bucketType, 'MONTHLY_INCLUDED', 'A4: 无过期时间的 included 排第二');
+    assertEqual(sorted[0].bucketType, 'FREE_MONTHLY_INCLUDED', 'A3: 有过期时间的 included 排第一');
+    assertEqual(sorted[1].bucketType, 'MONTHLY_INCLUDED', 'A3: 无过期时间的 included 排第二');
     console.log('  ✓ 验收：expiresAt 为 null 的 included 排到最后');
   }
 
   // ------------------------------------------------------------------
-  // A5. 完整消费顺序：included → welcome → overage
+  // A4. isIncludedFamily 和 getConsumptionPriority
   // ------------------------------------------------------------------
   {
-    const buckets = [
-      { bucketType: 'OVERAGE_PACK' as const, remainingAmount: 100, expiresAt: null, effectiveAt: new Date(), createdAt: new Date() },
-      { bucketType: 'WELCOME' as const, remainingAmount: 50, expiresAt: null, effectiveAt: new Date(), createdAt: new Date() },
-      { bucketType: 'MONTHLY_INCLUDED' as const, remainingAmount: 150, expiresAt: new Date('2026-06-01'), effectiveAt: new Date(), createdAt: new Date() },
-    ];
-    const sorted = sortBucketsByConsumptionOrder(buckets);
-    assertEqual(sorted[0].bucketType, 'MONTHLY_INCLUDED', 'A5: included 排第一');
-    assertEqual(sorted[1].bucketType, 'WELCOME', 'A5: welcome 排第二');
-    assertEqual(sorted[2].bucketType, 'OVERAGE_PACK', 'A5: overage 排第三');
-    console.log('  ✓ 验收：完整消费顺序 included → welcome → overage');
-  }
-
-  // ------------------------------------------------------------------
-  // A6. isIncludedFamily 和 getConsumptionPriority
-  // ------------------------------------------------------------------
-  {
-    assertTrue(isIncludedFamily('FREE_MONTHLY_INCLUDED'), 'A6: FREE_MONTHLY_INCLUDED 是 included');
-    assertTrue(isIncludedFamily('MONTHLY_INCLUDED'), 'A6: MONTHLY_INCLUDED 是 included');
-    assertTrue(isIncludedFamily('ANNUAL_INCLUDED'), 'A6: ANNUAL_INCLUDED 是 included');
+    assertTrue(isIncludedFamily('FREE_MONTHLY_INCLUDED'), 'A4: FREE_MONTHLY_INCLUDED 是 included');
+    assertTrue(isIncludedFamily('MONTHLY_INCLUDED'), 'A4: MONTHLY_INCLUDED 是 included');
+    assertTrue(isIncludedFamily('ANNUAL_INCLUDED'), 'A4: ANNUAL_INCLUDED 是 included');
 
     const welcomeNotIncluded = !isIncludedFamily('WELCOME');
-    assertTrue(welcomeNotIncluded, 'A6: WELCOME 不是 included');
-    const overageNotIncluded = !isIncludedFamily('OVERAGE_PACK');
-    assertTrue(overageNotIncluded, 'A6: OVERAGE_PACK 不是 included');
+    assertTrue(welcomeNotIncluded, 'A4: WELCOME 不是 included');
 
-    // included 优先级 < welcome 优先级 < overage 优先级
+    // included 优先级 < welcome 优先级
     const incPriority = getConsumptionPriority('MONTHLY_INCLUDED');
     const welPriority = getConsumptionPriority('WELCOME');
-    const ovgPriority = getConsumptionPriority('OVERAGE_PACK');
-    assertTrue(incPriority < welPriority, 'A6: included 优先级 < welcome');
-    assertTrue(welPriority < ovgPriority, 'A6: welcome 优先级 < overage');
+    assertTrue(incPriority < welPriority, 'A4: included 优先级 < welcome');
     console.log('  ✓ 验收：isIncludedFamily 和 getConsumptionPriority 正确');
   }
 
@@ -247,7 +210,6 @@ async function run(): Promise<void> {
       makeBucket({ id: 'b-inc1', bucketType: 'MONTHLY_INCLUDED', remainingAmount: 100, expiresAt: new Date('2026-06-01') }),
       makeBucket({ id: 'b-inc2', bucketType: 'FREE_MONTHLY_INCLUDED', remainingAmount: 25, expiresAt: new Date('2026-06-01') }),
       makeBucket({ id: 'b-wel', bucketType: 'WELCOME', remainingAmount: 200 }),
-      makeBucket({ id: 'b-ovg', bucketType: 'OVERAGE_PACK', remainingAmount: 100 }),
     ];
 
     const mockPrisma = createMockPrisma(mockBuckets);
@@ -255,10 +217,9 @@ async function run(): Promise<void> {
 
     assertEqual(balance.includedRemaining, 125, 'B1: includedRemaining = 100 + 25');
     assertEqual(balance.welcomeRemaining, 200, 'B1: welcomeRemaining = 200');
-    assertEqual(balance.overagePackRemaining, 100, 'B1: overagePackRemaining = 100');
-    assertEqual(balance.totalRemaining, 425, 'B1: totalRemaining = 425');
+    assertEqual(balance.totalRemaining, 325, 'B1: totalRemaining = 325');
     assertEqual(balance.includedPeriodType, 'MONTHLY', 'B1: includedPeriodType = MONTHLY');
-    assertEqual(balance.buckets.length, 4, 'B1: 4 个桶');
+    assertEqual(balance.buckets.length, 3, 'B1: 3 个桶');
     console.log('  ✓ 验收：各分组余额正确汇总');
   }
 
@@ -287,7 +248,6 @@ async function run(): Promise<void> {
 
     assertEqual(balance.includedRemaining, 0, 'B3: 无桶 includedRemaining = 0');
     assertEqual(balance.welcomeRemaining, 0, 'B3: 无桶 welcomeRemaining = 0');
-    assertEqual(balance.overagePackRemaining, 0, 'B3: 无桶 overagePackRemaining = 0');
     assertEqual(balance.totalRemaining, 0, 'B3: 无桶 totalRemaining = 0');
     assertEqual(balance.includedPeriodType, 'MONTHLY', 'B3: 无桶 includedPeriodType 默认 MONTHLY');
     assertEqual(balance.buckets.length, 0, 'B3: 无桶 buckets 为空');
@@ -300,7 +260,6 @@ async function run(): Promise<void> {
   {
     // Prisma 返回乱序
     const mockBuckets = [
-      makeBucket({ id: 'b-ovg', bucketType: 'OVERAGE_PACK', remainingAmount: 100 }),
       makeBucket({ id: 'b-wel', bucketType: 'WELCOME', remainingAmount: 50 }),
       makeBucket({ id: 'b-inc', bucketType: 'MONTHLY_INCLUDED', remainingAmount: 150, expiresAt: new Date('2026-06-01') }),
     ];
@@ -310,7 +269,6 @@ async function run(): Promise<void> {
 
     assertEqual(balance.buckets[0].bucketId, 'b-inc', 'B4: included 排第一');
     assertEqual(balance.buckets[1].bucketId, 'b-wel', 'B4: welcome 排第二');
-    assertEqual(balance.buckets[2].bucketId, 'b-ovg', 'B4: overage 排第三');
     console.log('  ✓ 验收：桶按消费顺序排列');
   }
 
@@ -362,29 +320,7 @@ async function run(): Promise<void> {
   }
 
   // ------------------------------------------------------------------
-  // C3. 跨桶分配（included → welcome → overage）
-  // ------------------------------------------------------------------
-  {
-    const mockBuckets = [
-      makeBucket({ id: 'b-inc', bucketType: 'MONTHLY_INCLUDED', remainingAmount: 100, expiresAt: new Date('2026-06-01') }),
-      makeBucket({ id: 'b-wel', bucketType: 'WELCOME', remainingAmount: 50 }),
-      makeBucket({ id: 'b-ovg', bucketType: 'OVERAGE_PACK', remainingAmount: 200 }),
-    ];
-    const mockPrisma = createMockPrisma(mockBuckets);
-
-    const plan = await planCreditAllocation('shop-001', 250, mockPrisma as never);
-
-    assertTrue(plan.enough, 'C3: enough = true');
-    assertEqual(plan.allocatable, 250, 'C3: allocatable = 250');
-    assertEqual(plan.allocation.length, 3, 'C3: 3 个分配条目');
-    assertEqual(plan.allocation[0].amount, 100, 'C3: included 分配 100');
-    assertEqual(plan.allocation[1].amount, 50, 'C3: welcome 分配 50');
-    assertEqual(plan.allocation[2].amount, 100, 'C3: overage 分配 100');
-    console.log('  ✓ 验收：跨桶分配 included → welcome → overage');
-  }
-
-  // ------------------------------------------------------------------
-  // C4. 额度不足时 enough = false
+  // C3. 额度不足时 enough = false
   // ------------------------------------------------------------------
   {
     const mockBuckets = [
@@ -395,60 +331,60 @@ async function run(): Promise<void> {
 
     const plan = await planCreditAllocation('shop-001', 100, mockPrisma as never);
 
-    assertFalse(plan.enough, 'C4: enough = false');
-    assertEqual(plan.requested, 100, 'C4: requested = 100');
-    assertEqual(plan.allocatable, 80, 'C4: allocatable = 80 (50 + 30)');
-    assertEqual(plan.allocation.length, 2, 'C4: 2 个分配条目');
-    assertEqual(plan.allocation[0].amount, 50, 'C4: included 分配 50');
-    assertEqual(plan.allocation[1].amount, 30, 'C4: welcome 分配 30');
+    assertFalse(plan.enough, 'C3: enough = false');
+    assertEqual(plan.requested, 100, 'C3: requested = 100');
+    assertEqual(plan.allocatable, 80, 'C3: allocatable = 80 (50 + 30)');
+    assertEqual(plan.allocation.length, 2, 'C3: 2 个分配条目');
+    assertEqual(plan.allocation[0].amount, 50, 'C3: included 分配 50');
+    assertEqual(plan.allocation[1].amount, 30, 'C3: welcome 分配 30');
     console.log('  ✓ 验收：额度不足时 enough = false');
   }
 
   // ------------------------------------------------------------------
-  // C5. 无桶时额度不足
+  // C4. 无桶时额度不足
   // ------------------------------------------------------------------
   {
     const mockPrisma = createMockPrisma([]);
     const plan = await planCreditAllocation('shop-001', 10, mockPrisma as never);
 
-    assertFalse(plan.enough, 'C5: 无桶 enough = false');
-    assertEqual(plan.allocatable, 0, 'C5: 无桶 allocatable = 0');
-    assertEqual(plan.allocation.length, 0, 'C5: 无桶 allocation 为空');
+    assertFalse(plan.enough, 'C4: 无桶 enough = false');
+    assertEqual(plan.allocatable, 0, 'C4: 无桶 allocatable = 0');
+    assertEqual(plan.allocation.length, 0, 'C4: 无桶 allocation 为空');
     console.log('  ✓ 验收：无桶时额度不足');
   }
 
   // ------------------------------------------------------------------
-  // C6. amount <= 0 抛错
+  // C5. amount <= 0 抛错
   // ------------------------------------------------------------------
   {
     await assertThrowsAsync(
       () => planCreditAllocation('shop-001', 0, createMockPrisma([]) as never),
-      'C6: amount = 0 抛错',
+      'C5: amount = 0 抛错',
     );
     await assertThrowsAsync(
       () => planCreditAllocation('shop-001', -5, createMockPrisma([]) as never),
-      'C6: amount = -5 抛错',
+      'C5: amount = -5 抛错',
     );
     console.log('  ✓ 验收：amount <= 0 抛错');
   }
 
   // ------------------------------------------------------------------
-  // C7. shopId 为空抛错
+  // C6. shopId 为空抛错
   // ------------------------------------------------------------------
   {
     await assertThrowsAsync(
       () => getSpendableBuckets('', createMockPrisma([]) as never),
-      'C7: getSpendableBuckets shopId 为空抛错',
+      'C6: getSpendableBuckets shopId 为空抛错',
     );
     await assertThrowsAsync(
       () => getCreditBalance('', createMockPrisma([]) as never),
-      'C7: getCreditBalance shopId 为空抛错',
+      'C6: getCreditBalance shopId 为空抛错',
     );
     console.log('  ✓ 验收：shopId 为空抛错');
   }
 
   // ------------------------------------------------------------------
-  // C8. 多个 included bucket 按消费顺序分配
+  // C7. 多个 included bucket 按消费顺序分配
   // ------------------------------------------------------------------
   {
     const early = new Date('2026-06-01T00:00:00Z');
@@ -463,13 +399,13 @@ async function run(): Promise<void> {
 
     const plan = await planCreditAllocation('shop-001', 150, mockPrisma as never);
 
-    assertTrue(plan.enough, 'C8: enough = true');
-    assertEqual(plan.allocation.length, 2, 'C8: 2 个分配条目');
+    assertTrue(plan.enough, 'C7: enough = true');
+    assertEqual(plan.allocation.length, 2, 'C7: 2 个分配条目');
     // 早期到期的应该先被分配
-    assertEqual(plan.allocation[0].bucketId, 'b-inc-early', 'C8: 早期 included 先分配');
-    assertEqual(plan.allocation[0].amount, 100, 'C8: 早期 included 分配 100');
-    assertEqual(plan.allocation[1].bucketId, 'b-inc-late', 'C8: 晚期 included 后分配');
-    assertEqual(plan.allocation[1].amount, 50, 'C8: 晚期 included 分配 50');
+    assertEqual(plan.allocation[0].bucketId, 'b-inc-early', 'C7: 早期 included 先分配');
+    assertEqual(plan.allocation[0].amount, 100, 'C7: 早期 included 分配 100');
+    assertEqual(plan.allocation[1].bucketId, 'b-inc-late', 'C7: 晚期 included 后分配');
+    assertEqual(plan.allocation[1].amount, 50, 'C7: 晚期 included 分配 50');
     console.log('  ✓ 验收：多个 included bucket 按 expiresAt ASC 顺序分配');
   }
 

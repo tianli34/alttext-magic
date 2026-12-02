@@ -14,8 +14,6 @@ interface QuotaData {
   includedRemaining: number;
   /** 欢迎额度剩余 */
   welcomeRemaining: number;
-  /** 超额包剩余 */
-  overagePackRemaining: number;
 }
 
 interface UseQuotaResult {
@@ -38,7 +36,6 @@ export function useQuota(): UseQuotaResult {
         totalRemaining: data.totalRemaining,
         includedRemaining: data.includedRemaining,
         welcomeRemaining: data.welcomeRemaining,
-        overagePackRemaining: data.overagePackRemaining,
       }
     : null;
 

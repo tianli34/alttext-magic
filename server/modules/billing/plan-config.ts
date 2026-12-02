@@ -108,12 +108,6 @@ export function isPaidPlan(planKey: PlanKey): boolean {
   return planKey !== 'FREE';
 }
 
-/** 判断指定计划是否可以购买超额包（所有计划均可购买） */
-export function canPurchaseOveragePack(planKey: PlanKey): boolean {
-  const config = getPlanConfig(planKey);
-  return config.overagePacks.length > 0;
-}
-
 // ============================================================================
 // 欢迎额度查询
 // ============================================================================

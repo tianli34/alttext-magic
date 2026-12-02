@@ -439,7 +439,6 @@ function mergeAllocationByType(
   const order: Record<string, number> = {
     MONTHLY_INCLUDED: 10,
     WELCOME: 20,
-    OVERAGE_PACK: 30,
   };
 
   return Array.from(map.entries())
@@ -453,7 +452,6 @@ function creditDetailPayload(preflight: CreditPreflightResult) {
     enough: preflight.enough,
     includedRemaining: preflight.balance.includedRemaining,
     welcomeRemaining: preflight.balance.welcomeRemaining,
-    overagePackRemaining: preflight.balance.overagePackRemaining,
     totalRemaining: preflight.balance.totalRemaining,
     allocation: preflight.allocation,
   };

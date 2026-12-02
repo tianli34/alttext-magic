@@ -26,7 +26,6 @@ describe('额度来源文案', () => {
     expect(resolveBucketSourceLabel('FREE_MONTHLY_INCLUDED', 'FREE:2026-11')).toBe('每月自动发放');
     expect(resolveBucketSourceLabel('MONTHLY_INCLUDED', 'STARTER:MONTHLY:2026-10')).toBe('订阅套餐');
     expect(resolveBucketSourceLabel('ANNUAL_INCLUDED', null)).toBe('订阅套餐');
-    expect(resolveBucketSourceLabel('OVERAGE_PACK', 'OVERAGE:gid://shop/1')).toBe('超额包购买');
   });
 
   it('免费月配额不会被标成安装赠送（安装流程也会发当期免费配额）', () => {

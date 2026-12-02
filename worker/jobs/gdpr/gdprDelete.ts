@@ -15,7 +15,7 @@
  * stg_product → stg_media_image_product → stg_media_image_file → stg_collection →
  * stg_article → scan_task_attempt → scan_task → scan_job → credit_ledger →
  * credit_reservation_line → credit_reservation → credit_bucket → billing_ledger →
- * overage_pack_purchase → billing_subscription → webhook_events → job_batch →
+ * billing_subscription → webhook_events → job_batch →
  * generation_batch → ai_model_call → resource_image_fingerprint → shop_operation_lock →
  * scan_notice_ack → Session → shops
  */
@@ -151,41 +151,38 @@ function buildDeleteConfigs(shopId: string, shopDomain: string): DeleteConfig[] 
     // 23. billing_ledger — 账单流水
     { table: "billing_ledger", column: "shop_id", type: "shopId" },
 
-    // 24. overage_pack_purchase — 超额包购买
-    { table: "overage_pack_purchase", column: "shop_id", type: "shopId" },
-
-    // 25. billing_subscription — 账单订阅
+    // 24. billing_subscription — 账单订阅
     { table: "billing_subscription", column: "shop_id", type: "shopId" },
 
-    // 26. webhook_events — 使用 shop_domain 过滤
+    // 25. webhook_events — 使用 shop_domain 过滤
     { table: "webhook_events", column: "shop_domain", type: "shopDomain" },
 
-    // 27. job_batch — 作业批次
+    // 26. job_batch — 作业批次
     { table: "job_batch", column: "shop_id", type: "shopId" },
 
-    // 28. generation_batch — 生成批次
+    // 27. generation_batch — 生成批次
     { table: "generation_batch", column: "shop_id", type: "shopId" },
 
-    // 29. ai_model_call — AI 模型调用
+    // 28. ai_model_call — AI 模型调用
     { table: "ai_model_call", column: "shop_id", type: "shopId" },
 
-    // 30. resource_image_fingerprint — 图片指纹
+    // 29. resource_image_fingerprint — 图片指纹
     { table: "resource_image_fingerprint", column: "shop_id", type: "shopId" },
 
-    // 31. shop_operation_lock — 操作锁（shop_id 即主键，1:1 关系，直接删除不分批）
+    // 30. shop_operation_lock — 操作锁（shop_id 即主键，1:1 关系，直接删除不分批）
     {
       table: "shop_operation_lock",
       type: "direct",
       where: `"shop_id" = '${shopId}'`,
     },
 
-    // 32. scan_notice_ack — 通知确认
+    // 31. scan_notice_ack — 通知确认
     { table: "scan_notice_ack", column: "shop_id", type: "shopId" },
 
-    // 33. Session — 会话表（使用 shop 字段匹配 shopDomain）
+    // 32. Session — 会话表（使用 shop 字段匹配 shopDomain）
     { table: '"Session"', column: "shop", type: "shopDomain" },
 
-    // 34. shops — 主表店铺记录（按主键 id 删除）
+    // 33. shops — 主表店铺记录（按主键 id 删除）
     { table: "shops", column: "id", value: shopId, type: "primaryKey" },
   ];
 }

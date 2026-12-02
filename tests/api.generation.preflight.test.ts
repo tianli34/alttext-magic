@@ -50,8 +50,7 @@ const MOCK_BALANCE = {
   includedRemaining: 150,
   includedPeriodType: "MONTHLY" as const,
   welcomeRemaining: 200,
-  overagePackRemaining: 100,
-  totalRemaining: 450,
+  totalRemaining: 350,
   buckets: [],
 };
 
@@ -84,11 +83,10 @@ const MOCK_ALLOCATION_ENOUGH: MockAllocationPlan = {
 const MOCK_ALLOCATION_NOT_ENOUGH: MockAllocationPlan = {
   enough: false,
   requested: 500,
-  allocatable: 450,
+  allocatable: 350,
   allocation: [
     { bucketId: "bucket-001", bucketType: "FREE_MONTHLY_INCLUDED", amount: 150 },
     { bucketId: "bucket-002", bucketType: "WELCOME", amount: 200 },
-    { bucketId: "bucket-003", bucketType: "OVERAGE_PACK", amount: 100 },
   ],
 };
 
@@ -197,7 +195,6 @@ async function callAction(
     enough: allocationPlan.enough,
     includedRemaining: balance.includedRemaining,
     welcomeRemaining: balance.welcomeRemaining,
-    overagePackRemaining: balance.overagePackRemaining,
     totalRemaining: balance.totalRemaining,
     allocation: mergedAllocation,
   });
@@ -211,8 +208,7 @@ type CreditBucketType =
   | "FREE_MONTHLY_INCLUDED"
   | "MONTHLY_INCLUDED"
   | "ANNUAL_INCLUDED"
-  | "WELCOME"
-  | "OVERAGE_PACK";
+  | "WELCOME";
 
 const INCLUDED_FAMILY = new Set<CreditBucketType>([
   "FREE_MONTHLY_INCLUDED",
@@ -246,7 +242,6 @@ function mergeAllocationByType(
   const order: Record<string, number> = {
     MONTHLY_INCLUDED: 10,
     WELCOME: 20,
-    OVERAGE_PACK: 30,
   };
 
   const result = Array.from(map.entries()).map(([bucketType, amount]) => ({
@@ -320,8 +315,7 @@ async function testEnoughCreditsWithCount(): Promise<void> {
   assertEqual(data.enough, true, "enough = true");
   assertEqual(data.includedRemaining, 150, "includedRemaining = 150");
   assertEqual(data.welcomeRemaining, 200, "welcomeRemaining = 200");
-  assertEqual(data.overagePackRemaining, 100, "overagePackRemaining = 100");
-  assertEqual(data.totalRemaining, 450, "totalRemaining = 450");
+    assertEqual(data.totalRemaining, 350, "totalRemaining = 350");
 }
 
 async function testEnoughCreditsWithCandidateIds(): Promise<void> {
@@ -348,7 +342,7 @@ async function testInsufficientCredits(): Promise<void> {
   const data = await parseJson(res);
   assertEqual(data.estimatedCredits, 500, "estimatedCredits = 500");
   assertEqual(data.enough, false, "enough = false");
-  assertEqual(data.totalRemaining, 450, "totalRemaining = 450（余额不变）");
+  assertEqual(data.totalRemaining, 350, "totalRemaining = 350（余额不变）");
 }
 
 async function testConsumptionOrder(): Promise<void> {
@@ -360,14 +354,12 @@ async function testConsumptionOrder(): Promise<void> {
   const data = await parseJson(res);
   const allocation = data.allocation as MergedAllocationEntry[];
 
-  // 验证消费顺序：MONTHLY_INCLUDED → WELCOME → OVERAGE_PACK
-  assertEqual(allocation.length, 3, "应有 3 个分配条目");
+  // 验证消费顺序：MONTHLY_INCLUDED → WELCOME
+  assertEqual(allocation.length, 2, "应有 2 个分配条目");
   assertEqual(allocation[0].bucketType, "MONTHLY_INCLUDED", "第一个: MONTHLY_INCLUDED");
   assertEqual(allocation[0].amount, 150, "MONTHLY_INCLUDED 分配 150");
   assertEqual(allocation[1].bucketType, "WELCOME", "第二个: WELCOME");
   assertEqual(allocation[1].amount, 200, "WELCOME 分配 200");
-  assertEqual(allocation[2].bucketType, "OVERAGE_PACK", "第三个: OVERAGE_PACK");
-  assertEqual(allocation[2].amount, 100, "OVERAGE_PACK 分配 100");
 }
 
 async function testCrossBucketAllocation(): Promise<void> {

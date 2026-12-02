@@ -8,6 +8,7 @@ import { registerWebhookTopicHandlers } from "./register-webhook-handlers.js";
 import { BILLING_SYNC_QUEUE_NAME, CLEANUP_QUEUE_NAME, DERIVE_SCAN_QUEUE_NAME, GDPR_DELETE_QUEUE_NAME, GENERATE_ALT_QUEUE_NAME, LOCK_REAPER_QUEUE_NAME, PARSE_BULK_QUEUE_NAME, PUBLISH_SCAN_QUEUE_NAME, QUOTA_GRANT_QUEUE_NAME, RESERVATION_REAPER_QUEUE_NAME, SCAN_START_QUEUE_NAME, WEBHOOK_QUEUE_NAME, WRITEBACK_QUEUE_NAME, CONTINUOUS_SCAN_QUEUE_NAME, } from "../server/config/queue-names.js";
 import { createRedisConnection, getRedisConnectionSummary, } from "../server/queues/connection.js";
 import { createLogger } from "../server/utils/logger.js";
+import { getBuildInfo } from "../server/utils/build-info.js";
 import { processScanStartJob } from "./processors/scan-start.processor.js";
 import { processParseBulkJob } from "./processors/parse-bulk.processor.js";
 import { processDeriveScanJob } from "./processors/derive-scan.processor.js";
@@ -819,6 +820,8 @@ void (async () => {
             LOCK_REAPER_QUEUE_NAME,
         ],
         redis: getRedisConnectionSummary(),
+        // 启动即自证构建来源: 排查「改动已 push 但线上行为未变」时, 先看这一行的 commit
+        build: getBuildInfo(),
     }, "worker.starting");
 })();
 for (const signal of ["SIGINT", "SIGTERM"]) {

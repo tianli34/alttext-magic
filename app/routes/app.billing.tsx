@@ -1,33 +1,35 @@
 /**
  * File: app/routes/app.billing.tsx
- * Purpose: Billing 计费页面 —— 依次展示计划选择、超额包购买、当前计划与配额、额度明细和购买记录。
+ * Purpose: Billing 计费页面 —— 展示当前计划、配额与额度明细。
+ *
+ * ### 托管定价下的职责变化
+ * 方案选择、换档、降级全部由 Shopify 托管方案页完成（点击计划卡片即跳转），
+ * 本页面不再创建订阅，只做两件事：
+ * 1. 从 Shopify 回跳时（URL 带 `plan_handle`）调用一次订阅同步；
+ * 2. 展示本地订阅状态与额度明细。
+ *
+ * 说明：同步通过资源路由 `/api/billing/sync` 完成而不是页面 loader ——
+ * 嵌入式 iframe 的首次文档请求没有会话令牌，页面 loader 无法安全鉴权。
  */
-import { useState, useCallback } from 'react';
-import { useTimezone } from '../lib/timezone';
-import { formatDateTime } from '../lib/format';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useBillingSummary } from '../hooks/useBillingSummary';
 import { useChangePlan } from '../hooks/useChangePlan';
-import { usePurchasePack } from '../hooks/usePurchasePack';
 import { QuotaBreakdown } from '../components/billing/QuotaBreakdown';
 import { CreditLedger } from '../components/billing/CreditLedger';
 import { BillingIntervalToggle } from '../components/billing/BillingIntervalToggle';
 import { PlanCard } from '../components/billing/PlanCard';
-import { OveragePackCard } from '../components/billing/OveragePackCard';
 import planGridStyles from '../components/billing/BillingGrid.module.css';
 import type { BillingInterval, PlanKey } from '../components/billing/types';
 
 export default function AppBillingPage() {
-  const timezone = useTimezone();
   const { data, loading, error, refresh } = useBillingSummary();
   const { changing, changeError, changePlan } = useChangePlan();
-  const { purchasing, purchaseError, purchasePack } = usePurchasePack();
 
   // 月付/年付展示切换（默认使用当前实际的计费周期）
   const [displayInterval, setDisplayInterval] = useState<BillingInterval>(
     data?.billingInterval ?? 'MONTHLY',
   );
 
-  // 当数据加载后，同步 displayInterval
   const handleIntervalChange = useCallback(
     (interval: BillingInterval) => {
       setDisplayInterval(interval);
@@ -35,32 +37,54 @@ export default function AppBillingPage() {
     [],
   );
 
-  // 计划变更处理
+  // 托管方案页回跳：URL 会带 plan_handle，同步一次真实订阅状态后再刷新
+  const [syncing, setSyncing] = useState(false);
+  const syncStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || syncStartedRef.current) return;
+
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('plan_handle')) return;
+
+    syncStartedRef.current = true;
+
+    const planHandle = params.get('plan_handle');
+    params.delete('plan_handle');
+    const rest = params.toString();
+    const cleanUrl = `${window.location.pathname}${rest ? `?${rest}` : ''}`;
+
+    void (async () => {
+      // 让出一帧再更新状态：effect 内同步 setState 会触发级联渲染
+      await Promise.resolve();
+      setSyncing(true);
+
+      try {
+        await fetch('/api/billing/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planHandle }),
+        });
+      } catch {
+        // 同步失败不阻断页面：billing-sync 定时任务会兜底收敛
+      }
+
+      window.history.replaceState({}, '', cleanUrl);
+      setSyncing(false);
+      refresh();
+    })();
+  }, [refresh]);
+
+  // 计划变更：跳转 Shopify 托管方案页，变更结果由回跳后的同步收敛
   const handlePlanAction = useCallback(
     async (planKey: PlanKey, interval: BillingInterval) => {
       try {
         await changePlan(planKey, interval);
-        // Free 降级成功后刷新数据
-        if (planKey === 'FREE') {
-          refresh();
-        }
       } catch {
         // 错误已在 hook 中处理
       }
     },
-    [changePlan, refresh],
-  );
-
-  // 超额包购买处理
-  const handlePurchasePack = useCallback(
-    async (packCode: string) => {
-      try {
-        await purchasePack(packCode);
-      } catch {
-        // 错误已在 hook 中处理
-      }
-    },
-    [purchasePack],
+    [changePlan],
   );
 
   /* ---------------------------------------------------------------- */
@@ -181,7 +205,7 @@ export default function AppBillingPage() {
   return (
     <s-page heading="Billing">
       {/* 全局错误提示 */}
-      {(changeError || purchaseError) && (
+      {(changeError) && (
         <s-section>
           <s-box
             padding="base"
@@ -190,14 +214,33 @@ export default function AppBillingPage() {
             background="subdued"
           >
             <s-text tone="caution">
-              {changeError || purchaseError}
+              {changeError}
             </s-text>
+          </s-box>
+        </s-section>
+      )}
+
+      {/* 从 Shopify 方案页回跳后的同步提示 */}
+      {syncing && (
+        <s-section>
+          <s-box
+            padding="base"
+            borderRadius="base"
+            borderWidth="base"
+            background="subdued"
+          >
+            <s-text>正在同步你在 Shopify 中选择的方案…</s-text>
           </s-box>
         </s-section>
       )}
 
       {/* 1. 计划选择 */}
       <s-section heading="选择计划">
+        <s-text tone="neutral">
+          方案由 Shopify 托管管理：点击下方任一方案将跳转到 Shopify
+          方案页完成确认，返回后本页会自动同步最新订阅状态。
+        </s-text>
+
         <BillingIntervalToggle
           value={displayInterval}
           onChange={handleIntervalChange}
@@ -219,91 +262,14 @@ export default function AppBillingPage() {
         </div>
       </s-section>
 
-      {/* 2. 超额包购买 */}
-      <s-section heading="超额包">
-        <OveragePackCard
-          packs={data.overagePacks}
-          onPurchase={handlePurchasePack}
-          disabled={purchasing}
-        />
-      </s-section>
-
-      {/* 3. 当前计划与配额 */}
+      {/* 2. 当前计划与配额 */}
       <s-section heading="当前计划与配额">
         <QuotaBreakdown data={data} />
       </s-section>
 
-      {/* 4. 额度明细（来源 + 流水） */}
+      {/* 3. 额度明细（来源 + 流水） */}
       <s-section heading="额度明细">
         <CreditLedger />
-      </s-section>
-
-      {/* 5. 最近购买记录 */}
-      <s-section heading="购买记录">
-        {data.recentPurchases.length === 0 ? (
-          <s-box
-            padding="base"
-            borderRadius="base"
-            borderWidth="base"
-            background="subdued"
-          >
-            <s-text tone="neutral">暂无购买记录。</s-text>
-          </s-box>
-        ) : (
-          <div
-            style={{
-              border: '1px solid var(--p-color-border-secondary, #c9cccf)',
-              borderRadius: '0.75rem',
-              overflow: 'hidden',
-            }}
-          >
-            {/* 表头 */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '2fr 1fr 1fr 2fr',
-                gap: '8px',
-                padding: '12px 16px',
-                background:
-                  'var(--p-color-bg-surface-secondary, #f6f6f7)',
-                borderBottom:
-                  '1px solid var(--p-color-border-secondary, #c9cccf)',
-                fontWeight: 600,
-                fontSize: '0.875rem',
-                color: 'var(--p-color-text-secondary, #6d7175)',
-              }}
-            >
-              <span>超额包</span>
-              <span>额度</span>
-              <span>价格</span>
-              <span>时间</span>
-            </div>
-
-            {/* 数据行 */}
-            {data.recentPurchases.map((purchase, idx) => (
-              <div
-                key={`${purchase.packKey}-${purchase.createdAt}-${idx}`}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '2fr 1fr 1fr 2fr',
-                  gap: '8px',
-                  padding: '12px 16px',
-                  borderBottom:
-                    idx < data.recentPurchases.length - 1
-                      ? '1px solid var(--p-color-border-secondary, #c9cccf)'
-                      : 'none',
-                }}
-              >
-                <span>{purchase.packKey}</span>
-                <span>{purchase.amount}</span>
-                <span>${purchase.price.toFixed(2)}</span>
-                <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>
-                  {formatDateTime(purchase.createdAt, timezone)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
       </s-section>
     </s-page>
   );

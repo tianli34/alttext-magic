@@ -51,6 +51,7 @@ const BUCKET_TYPE_LABELS: Readonly<Record<CreditBucketType, string>> = {
   MONTHLY_INCLUDED: '套餐月度配额',
   ANNUAL_INCLUDED: '套餐年度配额',
   WELCOME: '欢迎额度',
+  /** 历史遗留：超额包已下线，仅在存量桶上可能出现，保留映射避免展示为未知类型 */
   OVERAGE_PACK: '超额包',
 };
 
@@ -242,7 +243,7 @@ const SOURCE_BUCKET_SELECT = {
  * 让商家以为安装赠送发了多次。
  *
  * 桶的「类型 + 周期」才是额度来源的唯一事实：欢迎额度按 cycleKey 区分安装 / 首次付费，
- * 其余按桶类型归类（免费月配额 = 每月自动发放，超额包 = 购买，套餐配额 = 订阅）。
+ * 其余按桶类型归类（免费月配额 = 每月自动发放，套餐配额 = 订阅）。
  */
 export function resolveBucketSourceLabel(
   bucketType: CreditBucketType,
@@ -253,6 +254,7 @@ export function resolveBucketSourceLabel(
     if (cycleKey === 'WELCOME:FIRST_PAID') return '首次付费赠送';
     return '欢迎赠送';
   }
+  /** 历史遗留：超额包已下线，存量桶仍按购买来源展示 */
   if (bucketType === 'OVERAGE_PACK') return '超额包购买';
   if (bucketType === 'FREE_MONTHLY_INCLUDED') return '每月自动发放';
   return '订阅套餐';

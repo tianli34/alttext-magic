@@ -30,6 +30,9 @@ import { createLogger } from "../../../utils/logger";
 
 const logger = createLogger({ module: "scan-lifecycle-service" });
 
+/** scan_job.error 落库长度上限，避免异常堆栈/长 SQL 撑爆列 */
+const SCAN_JOB_ERROR_MAX_LENGTH = 500;
+
 export async function reconcileScanJobLifecycle(input: {
   scanJobId: string;
   shopId: string;
@@ -253,6 +256,41 @@ export function resetPublishFlowDependenciesForTests(): void {
 }
 
 /**
+ * 记录扫描作业级错误，供前端「错误详情」直接展示。
+ *
+ * 背景：publish 阶段的异常此前只写 Redis 进度且使用通用文案，
+ * 前端只能看到「扫描失败，请检查或重试」，真实原因仅存在于 worker 日志中，
+ * 线上排查代价极高。此处把首个错误落库，并保证只在作业尚无错误时写入。
+ *
+ * @param scanJobId scan_job 的主键
+ * @param errorMessage 错误描述（含阶段前缀）
+ */
+async function recordScanJobError(
+  scanJobId: string,
+  errorMessage: string,
+): Promise<void> {
+  await prisma.scanJob.updateMany({
+    where: { id: scanJobId, error: null },
+    data: { error: errorMessage.slice(0, SCAN_JOB_ERROR_MAX_LENGTH) },
+  });
+}
+
+/**
+ * 清除扫描作业级错误。
+ *
+ * publish 作业失败后会由 BullMQ 自动重试，重试成功时若不清理，
+ * 前端会在「扫描完成」的同时仍展示上一次失败的错误详情。
+ *
+ * @param scanJobId scan_job 的主键
+ */
+async function clearScanJobError(scanJobId: string): Promise<void> {
+  await prisma.scanJob.updateMany({
+    where: { id: scanJobId, error: { not: null } },
+    data: { error: null },
+  });
+}
+
+/**
  * publish_scan_result 作业的完整编排:
  * 进度阶段 → 发布 → 释放 SCAN 锁 → 终态进度（成功 DONE+SUCCESS / 失败 FAILED）。
  */
@@ -283,6 +321,9 @@ export async function executePublishScan(
     );
     await setScanProgressStatus(data.scanJobId, "SUCCESS");
 
+    // 重试成功的场景清理上一次失败写入的错误，避免终态仍展示旧错误
+    await clearScanJobError(data.scanJobId);
+
     logger.info(
       {
         ...data,
@@ -300,8 +341,29 @@ export async function executePublishScan(
   } catch (error) {
     await publishFlowDependencies.releaseLockByType(data.shopId, "SCAN");
 
-    // 标记 Redis 进度为 failed
-    await setScanProgressStatus(data.scanJobId, "FAILED");
+    const causeMessage = error instanceof Error ? error.message : String(error);
+    const publishErrorMessage = `[PUBLISH_FAILED] ${causeMessage}`;
+
+    logger.error(
+      {
+        ...data,
+        err: causeMessage,
+        stack: error instanceof Error ? error.stack : undefined,
+        // 出现该日志时，扫描的分析阶段已全部完成，失败仅发生在结果发布阶段
+        note: "derive 已全部完成，失败发生在发布落库阶段",
+      },
+      "publish-scan.failed",
+    );
+
+    // 发布失败原因必须落库并透出到进度消息：原先只置 FAILED + 通用文案，
+    // 前端仅显示「扫描失败，请检查或重试」，230/230 全部分析完成却报失败时无从判断原因。
+    await recordScanJobError(data.scanJobId, publishErrorMessage);
+    await setScanProgressStatus(
+      data.scanJobId,
+      "FAILED",
+      SCAN_PHASE.FAILED,
+      `扫描结果发布失败：${causeMessage}`,
+    );
 
     throw error;
   }

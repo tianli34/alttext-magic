@@ -9,4 +9,4 @@ export const QUOTA_INIT = {
 };
 export type ScanStatus = 'IDLE' | 'SCANNING' | 'COMPLETED' | 'FAILED';
 export type LockKey = `lock:scan:${string}` | `lock:gen:${string}` | `lock:write:${string}`;
-export type QuotaSourceType = 'MONTHLY' | 'WELCOME' | 'OVERAGE';
+export type QuotaSourceType = 'MONTHLY' | 'WELCOME';

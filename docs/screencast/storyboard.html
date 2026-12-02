@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AltText Magic — Screencast 分镜与提词板</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#f7f8fa; --surface:#ffffff; --ink:#12161c; --ink-2:#4a5462; --ink-3:#7b8794;
+    --line:#e3e7ec; --brand:#2c6ecb; --brand-soft:#eaf1fb; --warn:#b54708; --warn-soft:#fdf3e6;
+    --ok:#1a7f4b; --ok-soft:#e8f5ee; --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+    --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.04);
+  }
+  html[data-theme="dark"]{
+    --bg:#0e1116; --surface:#161b22; --ink:#e6eaf0; --ink-2:#a7b2c0; --ink-3:#76828f;
+    --line:#252c36; --brand:#5b9cf6; --brand-soft:#16233a; --warn:#f0a35e; --warn-soft:#2a1f14;
+    --ok:#54c98a; --ok-soft:#11251b; --shadow:none;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:28px 24px 80px}
+
+  /* ---------- header ---------- */
+  header{display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap}
+  h1{margin:0; font-size:24px; letter-spacing:-.02em}
+  .sub{margin:6px 0 0; color:var(--ink-3); font-size:13px}
+  .meta{display:flex; gap:20px; flex-wrap:wrap; margin-top:14px}
+  .meta div{font-size:12px; color:var(--ink-3)}
+  .meta b{display:block; font-size:17px; color:var(--ink); font-weight:600; letter-spacing:-.01em}
+  .controls{display:flex; gap:8px; align-items:center}
+  button{
+    font:inherit; font-size:13px; padding:8px 14px; border-radius:8px; cursor:pointer;
+    border:1px solid var(--line); background:var(--surface); color:var(--ink);
+    transition:background .12s,border-color .12s;
+  }
+  button:hover{background:var(--brand-soft); border-color:var(--brand)}
+  button.primary{background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600}
+  button.primary:hover{filter:brightness(1.06)}
+
+  /* ---------- timeline ---------- */
+  .timeline{margin:22px 0 6px; display:flex; height:40px; border-radius:8px; overflow:hidden; border:1px solid var(--line)}
+  .seg{
+    position:relative; display:flex; align-items:center; justify-content:center; cursor:pointer;
+    font-size:11px; font-weight:600; color:#fff; opacity:.92; border-right:1px solid rgba(255,255,255,.35);
+    overflow:hidden; white-space:nowrap; transition:opacity .12s;
+  }
+  .seg:hover{opacity:1; outline:2px solid var(--ink); outline-offset:-2px}
+  .seg:last-child{border-right:0}
+  .seg.seg0{background:#64748b}.seg.seg1{background:#147a8a}.seg.seg2{background:#2c6ecb}
+  .seg.seg3{background:#7c5cd6}.seg.seg4{background:#1a7f4b}
+  .legend{display:flex; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--ink-3); margin-bottom:26px}
+  .legend i{display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px}
+
+  /* ---------- cards ---------- */
+  .grid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{
+    background:var(--surface); border:1px solid var(--line); border-radius:12px;
+    padding:16px 18px; box-shadow:var(--shadow); display:flex; flex-direction:column; gap:10px;
+  }
+  .card.hero{grid-column:1/-1}
+  .row1{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+  .tc{font:600 13px/1 var(--mono); color:var(--brand); background:var(--brand-soft); padding:5px 8px; border-radius:6px}
+  .title{font-size:15px; font-weight:650; letter-spacing:-.01em}
+  .dur{font:12px var(--mono); color:var(--ink-3); margin-left:auto}
+  .field{display:grid; grid-template-columns:44px 1fr; gap:10px; font-size:13.5px; color:var(--ink-2)}
+  .field span:first-child{color:var(--ink-3); font-size:12px; padding-top:2px}
+  .overlay{font:12px/1.5 var(--mono); background:var(--warn-soft); color:var(--warn); padding:6px 10px; border-radius:6px}
+  .vo{
+    font-size:16.5px; line-height:1.62; color:var(--ink);
+    border-left:3px solid var(--brand); padding-left:14px; margin:2px 0 0;
+  }
+  .vo em{font-style:normal; background:linear-gradient(transparent 62%, var(--brand-soft) 62%)}
+  .wordcount{font:11.5px var(--mono); color:var(--ink-3); align-self:flex-end}
+
+  /* ---------- teleprompter ---------- */
+  .prompt{
+    position:fixed; inset:0; z-index:50; display:none;
+    background:var(--bg); color:var(--ink);
+    padding:34px 40px 0; flex-direction:column;
+  }
+  .prompt.on{display:flex}
+  .p-top{display:flex; align-items:center; gap:14px; font:13px var(--mono); color:var(--ink-3)}
+  .p-top .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .p-top .dot.paused{background:var(--warn)}
+  .p-meta{display:flex; gap:22px; margin-top:12px; font-size:13px; color:var(--ink-3); flex-wrap:wrap}
+  .p-meta b{color:var(--ink); font-weight:600}
+  .p-body{flex:1; display:flex; align-items:center; justify-content:center; overflow:hidden}
+  .p-vo{
+    font-size:clamp(26px,3.4vw,46px); line-height:1.52; font-weight:450; letter-spacing:-.01em;
+    max-width:1000px; text-align:left;
+  }
+  .p-vo .word{opacity:.34; transition:opacity .18s}
+  .p-vo .word.done{opacity:.92}
+  .p-vo .word.now{opacity:1; color:var(--brand); font-weight:600}
+  .p-bottom{padding:18px 0 26px; display:flex; align-items:center; gap:16px}
+  .p-bar{flex:1; height:4px; border-radius:2px; background:var(--line); overflow:hidden}
+  .p-bar i{display:block; height:100%; width:0; background:var(--brand); transition:width .2s linear}
+  .p-hint{font-size:12px; color:var(--ink-3)}
+  .p-nav{display:flex; gap:8px}
+  .next-up{font-size:12px; color:var(--ink-3); margin-top:8px; max-width:1000px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Screencast 分镜与提词板</h1>
+      <p class="sub">安装 → 扫描 → 生成 → 发布 · 英文旁白 · 商家营销向</p>
+    </div>
+    <div class="controls">
+      <button onclick="toggleTheme()">明暗切换</button>
+      <button class="primary" onclick="openPrompt(0)">进入提词器</button>
+    </div>
+  </header>
+
+  <div class="meta">
+    <div>成片时长<b>07:02</b></div>
+    <div>旁白总词数<b>908 words</b></div>
+    <div>目标语速<b>129 wpm</b></div>
+    <div>镜头数<b>17</b></div>
+    <div>画面规格<b>1920×1080 / 30fps</b></div>
+  </div>
+
+  <div class="timeline" id="timeline"></div>
+  <div class="legend">
+    <span><i style="background:#64748b"></i>冷开场</span>
+    <span><i style="background:#147a8a"></i>安装</span>
+    <span><i style="background:#2c6ecb"></i>扫描</span>
+    <span><i style="background:#7c5cd6"></i>生成</span>
+    <span><i style="background:#1a7f4b"></i>发布与收尾</span>
+    <span style="margin-left:auto">点击色条跳到对应镜头</span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="prompt" id="prompt">
+  <div class="p-top">
+    <span class="dot paused" id="pDot"></span>
+    <span id="pClock">00:00.0</span>
+    <span id="pShot">S0</span>
+    <span style="margin-left:auto">
+      <button onclick="closePrompt()">退出 (Esc)</button>
+    </span>
+  </div>
+
+  <div class="p-meta">
+    <span>动作：<b id="pAction">—</b></span>
+    <span>屏上：<b id="pOverlay">—</b></span>
+  </div>
+
+  <div class="p-body">
+    <div>
+      <div class="p-vo" id="pVo"></div>
+      <div class="next-up" id="pNext"></div>
+    </div>
+  </div>
+
+  <div class="p-bottom">
+    <div class="p-nav">
+      <button onclick="step(-1)">← 上一镜</button>
+      <button onclick="togglePlay()" id="pPlay">播放 (Space)</button>
+      <button onclick="step(1)">下一镜 →</button>
+    </div>
+    <div class="p-bar"><i id="pFill"></i></div>
+    <div class="p-hint" id="pHint">按空格开始计时</div>
+  </div>
+</div>
+
+<script>
+const SHOTS = [
+  { id:"S0", seg:0, tc:"00:00", dur:12, title:"冷开场：缺口",
+    picture:"黑底标题卡，或店铺首页慢速下滚，叠半透明计数",
+    action:"无操作。第一帧即画面，不做淡入黑场",
+    overlay:"12,000 images · 412 with alt text",
+    vo:"Twelve thousand product photos. A few hundred have alt text. That gap is invisible on your storefront — and it's costing you traffic every single day.", words:26 },
+
+  { id:"S1.1", seg:1, tc:"00:12", dur:20, title:"安装入口：App Store",
+    picture:"App Store 搜索结果页 → 应用详情页",
+    action:"输入 alt text → 点结果卡片 → 停在 Install 上方 1 秒",
+    overlay:"高亮框圈住 Install",
+    vo:"It starts in the Shopify App Store. Search for alt text, hit install, and that's the entire setup — no theme edits, no code, no CSV exports, no developer. The app installs straight into your admin, next to the products you already manage.", words:44 },
+
+  { id:"S1.2", seg:1, tc:"00:32", dur:22, title:"授权：最小权限",
+    picture:"OAuth 授权弹窗 → 批准 → 进入嵌入式 App",
+    action:"点 Install → 弹窗停 1.5 秒 → 点 Install app",
+    overlay:"Catalog access only",
+    vo:"Approve the permissions and you land inside the app. Notice what we asked for: catalog access, so we can read your images and write alt text back to them. Nothing about orders, nothing about customers, nothing that touches your storefront theme. Least privilege, on purpose.", words:48 },
+
+  { id:"S1.3", seg:1, tc:"00:54", dur:28, title:"首次扫描说明",
+    picture:"/app/onboarding：说明块 + 四类 Scope 勾选 + 开始扫描",
+    action:"慢滚说明 → 勾选确认 → 光标扫过四个 scope → 点开始扫描",
+    overlay:"Product media / Collections / Articles / Files",
+    vo:"First launch is a single page. It spells out exactly what will be read and exactly what will be changed, and it asks you to confirm. Then you choose which image types to cover — product media, collection banners, article covers, files. All four by default, and you can narrow that later in settings. Confirm, and the first scan starts.", words:62 },
+
+  { id:"S2.1", seg:2, tc:"01:22", dur:40, title:"扫描：Bulk Operations 的规模",
+    picture:"Dashboard + 右下角扫描进度浮窗，阶段依次点亮",
+    action:"光标指向阶段名与计数（found / processed / remaining）",
+    overlay:"Products → Collections / Articles / Files",
+    vo:"The scan runs on Shopify's Bulk Operations API, not on a scraper. That matters: a catalog this size can't time out, and it can't get rate limited halfway through. Watch the stages — products first, then collections, articles, and files. Every stage reports back live: found, processed, remaining. That's not a progress bar we invented; it's the actual job state on Shopify's side. It's the same pipeline Shopify uses for exports, so scale stops being the problem it usually is. No CSV, no zip file, no manual upload.", words:88 },
+
+  { id:"S2.2", seg:2, tc:"02:02", dur:20, title:"可离场：任务不依赖页面",
+    picture:"关闭浮窗 → 切到别的标签 → 切回 → 浮窗自动恢复",
+    action:"点关闭 → Ctrl+Tab 切走 → 3 秒后切回 → 查看进度",
+    overlay:"Reattached to the same job",
+    vo:"You don't have to babysit it. Close the tab, go work on something else. The job keeps running on the server, and when you come back, the dashboard reattaches to the same scan — pick up exactly where it was. Nothing restarts, nothing is lost.", words:44 },
+
+  { id:"S2.3", seg:2, tc:"02:22", dur:30, title:"扫描结果：四分组",
+    picture:"Dashboard 饼图四类占比 + 额度卡",
+    action:"光标按扇区顺时针划过，每格停 0.5 秒",
+    overlay:"No alt text / Optimized / Decorative / Needs review",
+    vo:"Here's what came back. Your catalog, split four ways: images with no alt text, images already optimized, decorative images that should be skipped, and everything waiting for review. One ring, one honest number. This is the part of your store a search engine currently cannot read — and it's usually the majority. Click any group and you're in the queue for it.", words:66 },
+
+  { id:"S2.4", seg:2, tc:"02:52", dur:12, title:"只读声明",
+    picture:"Dashboard 上半部，轻微推近到扫描按钮区",
+    action:"静止，让上一句结论落地",
+    overlay:"Read-only. Nothing written yet.",
+    vo:"One thing before we go further. Nothing on your store has changed. The scan is read-only, by design. No alt text is written until you say so.", words:24 },
+
+  { id:"S3.1", seg:3, tc:"03:04", dur:28, title:"一键处理：预检先于计费",
+    picture:"点一键处理 → 预检弹窗（待生成 / 待写回 / 额度）",
+    action:"点按钮 → 停 2 秒读数字 → 光标圈住预计消耗",
+    overlay:"To generate / Ready to publish / Credits",
+    vo:"Process Everything starts with a pre-flight, not with a charge. It tells you how many images need alt text, how many drafts are already sitting there ready to publish, and what the run will cost in credits. You see all of it before you commit — and you can back out for free. That's the whole dialog: counts, cost, confirm.", words:60 },
+
+  { id:"S3.2", seg:3, tc:"03:32", dur:48, title:"生成：懂上下文，且不编造",
+    picture:"生成中浮层：进度条 + 实时涌出的 alt 草稿",
+    action:"不操作。第 30 秒光标轻移到一条草稿上停 2 秒",
+    overlay:"checked against product data",
+    vo:"Then it generates. Each image is read on its own — the product, the variant, the collection it belongs to, the copy around it — so the description matches what's actually in the photo, in your store's language and tone. Drafts stream in as they finish, so you're never staring at a spinner wondering if it's alive. And every draft is checked against your product data before it's kept: it cannot invent a material, a colour, or a claim that isn't there. If the model can't verify it, it doesn't ship.", words:100 },
+
+  { id:"S3.3", seg:3, tc:"04:20", dur:30, title:"候选审核：发布前的闸门",
+    picture:"/app/candidates：Group 下拉 + Status 分页签 + 候选卡片",
+    action:"切 status 签 → 展开一条 → 改一个词 → 勾选 2–3 条",
+    overlay:"Selected 3 → Generate Alt Text (3)",
+    vo:"Candidates is your review queue — nothing publishes from here by accident. Filter by image group or by status, read the draft next to the actual photo, and edit anything that doesn't sound like your brand. Select the ones you're happy with, or select all of them. Full control, before anything is public. It's a five-minute pass, not a rewrite.", words:62 },
+
+  { id:"S3.4", seg:3, tc:"04:50", dur:18, title:"装饰性图片：不做无用功",
+    picture:"纯装饰图候选卡 → 标记装饰性 → pending 计数 -1",
+    action:"点标记为装饰性 → 回到筛选栏看计数变化",
+    overlay:"Skipped, permanently",
+    vo:"Some images don't need alt text at all — a divider, a background texture, a purely decorative banner. Mark those decorative once, and the app stops asking. That's accessibility done properly, not blindly. Good alt text is not more alt text.", words:36 },
+
+  { id:"S4.1", seg:4, tc:"05:08", dur:24, title:"发布：先看影响面",
+    picture:"写回确认弹窗 + 影响范围摘要",
+    action:"点发布 → 影响面板停 2 秒 → 光标划条目 → 确认",
+    overlay:"images · collections · articles · pages",
+    vo:"Now publish. Before a single record changes, you get the blast radius: which images, which collections, which articles, how many pages will be touched. Confirm, and it writes through the Shopify API — straight into the same alt field your theme and Google already read. Not a template, not a script.", words:52 },
+
+  { id:"S4.2", seg:4, tc:"05:32", dur:26, title:"写回：批处理 + 锁",
+    picture:"写回进度浮层逐条推进",
+    action:"中段点一次已禁用的确认按钮，看它无响应",
+    overlay:"Locked batch · no double writes",
+    vo:"The write-back runs in locked batches. A double click can't publish the same image twice, and a failed batch retries without duplicating work — so the record stays clean even when the network doesn't cooperate. Progress streams in as each image is updated, and you can keep working in admin the whole time.", words:56 },
+
+  { id:"S4.3", seg:4, tc:"05:58", dur:22, title:"验证：写进了文件本身",
+    picture:"Shopify 后台商品媒体 alt 字段 → 前台 F12 高亮 img alt",
+    action:"切标签 → 滚动到媒体区 → 点开图片详情 → 前台元素高亮",
+    overlay:"Admin / Storefront HTML",
+    vo:"And here's the proof — the same product, in Shopify admin, untouched by us. The alt text is saved on the file itself. Which means it follows that image everywhere it appears: the product page, the collection, the search result, Google Images. One write, every surface.", words:48 },
+
+  { id:"S5.1", seg:4, tc:"06:20", dur:24, title:"可追溯 + 计费透明",
+    picture:"/app/history 写回历史（before/after）→ Billing 额度卡",
+    action:"展开一条记录看改前改后 → 切 Billing 指额度条",
+    overlay:"before → after · monthly allowance",
+    vo:"History logs every write with before and after, so nothing here is a black box. Billing stays simple: your plan carries a monthly allowance of generations, and if you run out mid-month, a top-up pack gets you through without changing plans. Credits are spent on drafts that are actually produced.", words:52 },
+
+  { id:"S5.2", seg:4, tc:"06:44", dur:18, title:"收尾与 CTA",
+    picture:"回到 Dashboard 饼图（无 alt 扇区已缩小）→ 叠 CTA 卡",
+    action:"静止，CTA 卡 0.4 秒淡入",
+    overlay:"Install on the Shopify App Store",
+    vo:"Install, scan, generate, publish. That's the whole loop — every product photo becomes something a search engine can read, and every new product can join it in one click. AltText Magic, on the Shopify App Store.", words:40 }
+];
+
+const TOTAL = SHOTS.reduce((s,x)=>s+x.dur,0);
+const SEG_NAME = ["冷开场","安装","扫描","生成","发布与收尾"];
+const fmt = t => {
+  const m = Math.floor(t/60), s = Math.floor(t%60);
+  return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+};
+
+/* ---------- timeline ---------- */
+const tl = document.getElementById("timeline");
+SHOTS.forEach((s,i)=>{
+  const d = document.createElement("div");
+  d.className = "seg seg"+s.seg;
+  d.style.flex = s.dur;
+  d.title = s.id+"  "+s.tc+"  "+s.title;
+  d.textContent = s.id;
+  d.onclick = ()=>openPrompt(i);
+  tl.appendChild(d);
+});
+
+/* ---------- cards ---------- */
+const grid = document.getElementById("grid");
+SHOTS.forEach((s,i)=>{
+  const c = document.createElement("div");
+  c.className = "card";
+  const wpm = Math.round(s.words / s.dur * 60);
+  c.innerHTML = `
+    <div class="row1">
+      <span class="tc">${s.tc} · ${fmt(s.dur)}</span>
+      <span class="title">${s.id}｜${s.title}</span>
+      <span class="dur">${s.words}w · ${wpm}wpm</span>
+    </div>
+    <div class="field"><span>画面</span><span>${s.picture}</span></div>
+    <div class="field"><span>操作</span><span>${s.action}</span></div>
+    <div class="field"><span>屏上</span><span class="overlay">${s.overlay}</span></div>
+    <p class="vo">${s.vo.replace(/—/g,"<em>—</em>")}</p>
+    <div class="wordcount"><button onclick="openPrompt(${i})">从这一镜开始提词</button></div>`;
+  grid.appendChild(c);
+});
+
+/* ---------- teleprompter ---------- */
+let idx = 0, playing = false, elapsed = 0, raf = null, lastTs = 0;
+
+const $ = id => document.getElementById(id);
+
+function openPrompt(i){
+  idx = i; elapsed = 0; playing = false;
+  $("prompt").classList.add("on");
+  renderShot();
+  document.documentElement.requestFullscreen?.().catch(()=>{});
+}
+function closePrompt(){
+  playing = false; cancelAnimationFrame(raf); raf = null;
+  $("prompt").classList.remove("on");
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
+}
+function step(d){
+  const n = idx + d;
+  if (n < 0 || n >= SHOTS.length) return;
+  idx = n; elapsed = 0; renderShot();
+}
+function renderShot(){
+  const s = SHOTS[idx];
+  $("pClock").textContent = fmt(s.tc) + " · " + s.dur + "s · " + s.words + "w";
+  $("pShot").textContent = s.id;
+  $("pAction").textContent = s.action;
+  $("pOverlay").textContent = s.overlay;
+  const words = s.vo.split(/\s+/).map(w=>`<span class="word">${w}</span>`).join(" ");
+  $("pVo").innerHTML = words;
+  const nx = SHOTS[idx+1];
+  $("pNext").textContent = nx ? "下一镜 → " + nx.id + " " + nx.title + "（" + nx.tc + "）" : "最后一镜";
+  $("pFill").style.width = "0%";
+  $("pDot").className = "dot paused";
+  $("pPlay").textContent = "播放 (Space)";
+  $("pHint").textContent = "按空格开始计时";
+  paint(0);
+}
+function paint(t){
+  const s = SHOTS[idx];
+  const p = Math.min(1, t / s.dur);
+  $("pFill").style.width = (p*100) + "%";
+  const ws = $("pVo").querySelectorAll(".word");
+  const now = Math.floor(p * ws.length);
+  ws.forEach((w,k)=>{
+    w.className = "word" + (k < now ? " done" : k === now ? " now" : "");
+  });
+}
+function togglePlay(){
+  const s = SHOTS[idx];
+  if (!playing){
+    playing = true; lastTs = 0;
+    $("pDot").className = "dot";
+    $("pPlay").textContent = "暂停 (Space)";
+    $("pHint").textContent = "计时中… 剩余 " + Math.max(0, Math.ceil(s.dur - elapsed)) + "s";
+    raf = requestAnimationFrame(tick);
+  } else {
+    playing = false; cancelAnimationFrame(raf); raf = null;
+    $("pDot").className = "dot paused";
+    $("pPlay").textContent = "播放 (Space)";
+    $("pHint").textContent = "已暂停于 " + elapsed.toFixed(1) + "s";
+  }
+}
+function tick(ts){
+  if (!playing) return;
+  if (!lastTs) lastTs = ts;
+  const dt = (ts - lastTs) / 1000; lastTs = ts;
+  elapsed += dt;
+  const s = SHOTS[idx];
+  paint(elapsed);
+  $("pHint").textContent = "计时中… 剩余 " + Math.max(0, Math.ceil(s.dur - elapsed)) + "s";
+  if (elapsed >= s.dur){
+    playing = false;
+    $("pDot").className = "dot paused";
+    $("pPlay").textContent = "播放 (Space)";
+    $("pHint").textContent = "本镜时长已到，按 → 进入下一镜";
+    paint(s.dur);
+    return;
+  }
+  raf = requestAnimationFrame(tick);
+}
+document.addEventListener("keydown", e=>{
+  if (!$("prompt").classList.contains("on")) return;
+  if (e.code === "Space"){ e.preventDefault(); togglePlay(); }
+  else if (e.code === "ArrowRight"){ e.preventDefault(); step(1); }
+  else if (e.code === "ArrowLeft"){ e.preventDefault(); step(-1); }
+  else if (e.code === "Escape"){ closePrompt(); }
+});
+
+/* ---------- theme ---------- */
+function toggleTheme(){
+  const h = document.documentElement;
+  const next = h.dataset.theme === "dark" ? "light" : "dark";
+  h.dataset.theme = next;
+  try{ localStorage.setItem("sb-theme", next); }catch(_){}
+}
+try{
+  const saved = localStorage.getItem("sb-theme");
+  if (saved) document.documentElement.dataset.theme = saved;
+}catch(_){}
+</script>
+</body>
+</html>

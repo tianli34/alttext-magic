@@ -1,6 +1,6 @@
 /**
  * File: scripts/e2e-billing-state.ts
- * Purpose: 打印指定店铺的计费状态快照（计划/订阅/额度桶/超额包购买）。
+ * Purpose: 打印指定店铺的计费状态快照（计划/订阅/额度桶）。
  *          供本地 Fake Billing Adapter 端到端验证时前后对比使用。
  *
  * 用法：
@@ -94,23 +94,7 @@ async function main(): Promise<void> {
   console.log('includedRemaining :', balance.includedRemaining, `(周期类型 ${balance.includedPeriodType})`);
   console.log('includedGranted   :', balance.includedGranted);
   console.log('welcomeRemaining  :', balance.welcomeRemaining);
-  console.log('overageRemaining  :', balance.overagePackRemaining);
   console.log('totalRemaining    :', balance.totalRemaining);
-
-  const purchases = await prisma.overagePackPurchase.findMany({
-    where: { shopId: shop.id },
-    orderBy: { createdAt: 'desc' },
-    take: 5,
-    select: { packCode: true, status: true, grantedAmount: true, externalPurchaseId: true, fulfilledAt: true },
-  });
-
-  console.log('\n---- OveragePackPurchase(近 5 条) ----');
-  for (const p of purchases) {
-    console.log(
-      `${p.packCode.padEnd(18)} ${p.status.padEnd(10)} amount=${p.grantedAmount}` +
-        ` fulfilled=${p.fulfilledAt?.toISOString() ?? '-'} external=${p.externalPurchaseId ?? '-'}`,
-    );
-  }
 
   const ledgerCount = await prisma.creditLedger.count({ where: { shopId: shop.id } });
   const billingLedgerCount = await prisma.billingLedger.count({ where: { shopId: shop.id } });

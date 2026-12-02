@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  canPurchaseOveragePack,
   getAnnualIncludedCredits,
   getFreeCycleKey,
   getIncludedCredits,
@@ -119,14 +118,6 @@ describe('isPaidPlan', () => {
   it('其余四档均为付费计划', () => {
     for (const planKey of PLAN_KEYS.filter((key) => key !== 'FREE')) {
       expect(isPaidPlan(planKey)).toBe(true);
-    }
-  });
-});
-
-describe('canPurchaseOveragePack', () => {
-  it('所有计划均可购买超额包', () => {
-    for (const planKey of PLAN_KEYS) {
-      expect(canPurchaseOveragePack(planKey)).toBe(true);
     }
   });
 });

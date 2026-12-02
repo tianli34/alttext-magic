@@ -8,7 +8,7 @@
  *    - MONTHLY_INCLUDED
  *    - ANNUAL_INCLUDED
  * 2. WELCOME
- * 3. OVERAGE_PACK
+ * 3. OVERAGE_PACK（历史遗留：超额包已下线，不再产生该类型桶，权重仅为类型完备保留）
  *
  * Included family 内部排序：
  * - expires_at ASC（null 视为无穷大排最后）
@@ -24,6 +24,7 @@ const CONSUMPTION_PRIORITY = {
     MONTHLY_INCLUDED: 10,
     ANNUAL_INCLUDED: 10,
     WELCOME: 20,
+    /** 历史遗留：超额包已下线，无该类型桶存在时该权重不参与排序 */
     OVERAGE_PACK: 30,
 };
 // ---------------------------------------------------------------------------
@@ -52,7 +53,7 @@ export function getConsumptionPriority(bucketType) {
  * 按 §4.9.4 消费顺序对可消费桶进行排序。
  *
  * 排序规则：
- * 1. 按消费优先级权重 ASC（included 10 → welcome 20 → overage 30）
+ * 1. 按消费优先级权重 ASC（included 10 → welcome 20）
  * 2. included family 内部：
  *    - expires_at ASC（null 排最后）
  *    - effective_at ASC

@@ -2,7 +2,7 @@
  * File: tests/api.billing.summary.test.ts
  * Purpose: GET /api/billing/summary 路由层单元测试。
  *          通过 mock 方式验证：
- *          - Starter 月付活跃订阅 + 余额 + 最近购买记录正常返回
+ *          - Starter 月付活跃订阅 + 余额正常返回
  *          - 新安装店铺（无订阅）返回 Free + welcome + Free monthly 余额
  *          - Shop 不存在返回 404
  *          - 响应结构字段完整性校验
@@ -28,22 +28,13 @@ let mockBalance: {
   includedRemaining: number;
   includedPeriodType: string;
   welcomeRemaining: number;
-  overagePackRemaining: number;
   totalRemaining: number;
 } = {
   includedRemaining: 0,
   includedPeriodType: "MONTHLY",
   welcomeRemaining: 0,
-  overagePackRemaining: 0,
   totalRemaining: 0,
 };
-let mockRecentPurchases: Array<{
-  packCode: string;
-  grantedAmount: number;
-  priceCents: number;
-  currencyCode: string;
-  createdAt: Date;
-}> = [];
 let mockShopCurrentPlan = "FREE";
 
 /** 模拟 shop 数据 */
@@ -58,12 +49,6 @@ const PLAN_CONFIGS: Record<string, {
   monthlyQuota: number;
   annualTotalCredits: number;
   incrementalScanEnabled: boolean;
-  overagePacks: Array<{
-    packCode: string;
-    credits: number;
-    priceCents: number;
-    displayPrice: string;
-  }>;
 }> = {
   FREE: {
     planKey: "FREE",
@@ -73,9 +58,6 @@ const PLAN_CONFIGS: Record<string, {
     monthlyQuota: 25,
     annualTotalCredits: 0,
     incrementalScanEnabled: false,
-    overagePacks: [
-      { packCode: "OVERAGE_100_299", credits: 100, priceCents: 299, displayPrice: "$2.99" },
-    ],
   },
   STARTER: {
     planKey: "STARTER",
@@ -85,9 +67,6 @@ const PLAN_CONFIGS: Record<string, {
     monthlyQuota: 150,
     annualTotalCredits: 1800,
     incrementalScanEnabled: true,
-    overagePacks: [
-      { packCode: "OVERAGE_100_299", credits: 100, priceCents: 299, displayPrice: "$2.99" },
-    ],
   },
   GROWTH: {
     planKey: "GROWTH",
@@ -97,9 +76,6 @@ const PLAN_CONFIGS: Record<string, {
     monthlyQuota: 350,
     annualTotalCredits: 4200,
     incrementalScanEnabled: true,
-    overagePacks: [
-      { packCode: "OVERAGE_200_499", credits: 200, priceCents: 499, displayPrice: "$4.99" },
-    ],
   },
   PRO: {
     planKey: "PRO",
@@ -109,9 +85,6 @@ const PLAN_CONFIGS: Record<string, {
     monthlyQuota: 800,
     annualTotalCredits: 9600,
     incrementalScanEnabled: true,
-    overagePacks: [
-      { packCode: "OVERAGE_400_799", credits: 400, priceCents: 799, displayPrice: "$7.99" },
-    ],
   },
   MAX: {
     planKey: "MAX",
@@ -121,9 +94,6 @@ const PLAN_CONFIGS: Record<string, {
     monthlyQuota: 2000,
     annualTotalCredits: 24000,
     incrementalScanEnabled: true,
-    overagePacks: [
-      { packCode: "OVERAGE_800_999", credits: 800, priceCents: 999, displayPrice: "$9.99" },
-    ],
   },
 };
 
@@ -147,24 +117,12 @@ function callLoader(): Promise<Response> {
   const rawInterval = mockSubscription?.billingInterval ?? "NONE";
   const billingInterval = rawInterval === "ANNUAL" ? "ANNUAL" : "MONTHLY";
   const incrementalScanEnabled = mockSubscription?.incrementalScanEnabled ?? false;
+  void shopId;
 
   // ---- 4. 余额 ----
   const balance = mockBalance;
 
-  // ---- 5. 最近购买记录 ----
-  const recentPurchases = mockRecentPurchases.map((p) => ({
-    packKey: p.packCode,
-    amount: p.grantedAmount,
-    price: p.priceCents / 100,
-    currency: p.currencyCode,
-    createdAt: p.createdAt.toISOString(),
-  }));
-
-  // ---- 6. 超额包配置 ----
-  const planConfig = PLAN_CONFIGS[currentPlan];
-  const overagePacks = planConfig ? planConfig.overagePacks : [];
-
-  // ---- 7. 所有计划配置 ----
+  // ---- 5. 所有计划配置 ----
   const plans = Object.values(PLAN_CONFIGS).map((config) => ({
     planKey: config.planKey,
     displayName: config.displayName,
@@ -175,7 +133,7 @@ function callLoader(): Promise<Response> {
     incrementalScanEnabled: config.incrementalScanEnabled,
   }));
 
-  // ---- 8. 组装响应 ----
+  // ---- 6. 组装响应 ----
   return Promise.resolve(
     Response.json({
       currentPlan,
@@ -184,11 +142,8 @@ function callLoader(): Promise<Response> {
       includedRemaining: balance.includedRemaining,
       includedPeriodType: balance.includedPeriodType,
       welcomeRemaining: balance.welcomeRemaining,
-      overagePackRemaining: balance.overagePackRemaining,
       totalRemaining: balance.totalRemaining,
-      recentPurchases,
       plans,
-      overagePacks,
     }),
   );
 }
@@ -201,10 +156,8 @@ function resetMocks(): void {
     includedRemaining: 0,
     includedPeriodType: "MONTHLY",
     welcomeRemaining: 0,
-    overagePackRemaining: 0,
     totalRemaining: 0,
   };
-  mockRecentPurchases = [];
   mockShopCurrentPlan = "FREE";
 }
 
@@ -213,7 +166,7 @@ function resetMocks(): void {
 /* ================================================================== */
 
 async function run(): Promise<void> {
-  // ---- 测试 1：Starter 月付活跃订阅 + 余额 + 最近购买记录 ----
+  // ---- 测试 1：Starter 月付活跃订阅 + 余额 ----
   {
     resetMocks();
     mockShopCurrentPlan = "STARTER";
@@ -226,18 +179,8 @@ async function run(): Promise<void> {
       includedRemaining: 120,
       includedPeriodType: "MONTHLY",
       welcomeRemaining: 200,
-      overagePackRemaining: 50,
-      totalRemaining: 370,
+      totalRemaining: 320,
     };
-    mockRecentPurchases = [
-      {
-        packCode: "OVERAGE_100_299",
-        grantedAmount: 100,
-        priceCents: 299,
-        currencyCode: "USD",
-        createdAt: new Date("2026-05-10T08:00:00.000Z"),
-      },
-    ];
 
     const res = await callLoader();
     const data = await res.json();
@@ -249,21 +192,7 @@ async function run(): Promise<void> {
     assert.equal(data.includedRemaining, 120, "includedRemaining 应为 120");
     assert.equal(data.includedPeriodType, "MONTHLY", "includedPeriodType 应为 MONTHLY");
     assert.equal(data.welcomeRemaining, 200, "welcomeRemaining 应为 200");
-    assert.equal(data.overagePackRemaining, 50, "overagePackRemaining 应为 50");
-    assert.equal(data.totalRemaining, 370, "totalRemaining 应为 370");
-
-    // 最近购买记录
-    assert.ok(Array.isArray(data.recentPurchases), "recentPurchases 应为数组");
-    assert.equal(data.recentPurchases.length, 1, "应有 1 条购买记录");
-    assert.equal(data.recentPurchases[0].packKey, "OVERAGE_100_299", "packKey 应匹配");
-    assert.equal(data.recentPurchases[0].amount, 100, "amount 应为 100");
-    assert.equal(data.recentPurchases[0].price, 2.99, "price 应为 2.99（美元）");
-    assert.equal(data.recentPurchases[0].currency, "USD", "currency 应为 USD");
-    assert.equal(
-      data.recentPurchases[0].createdAt,
-      "2026-05-10T08:00:00.000Z",
-      "createdAt 应为 ISO 字符串",
-    );
+    assert.equal(data.totalRemaining, 320, "totalRemaining 应为 320");
 
     // 计划配置
     assert.ok(Array.isArray(data.plans), "plans 应为数组");
@@ -276,17 +205,12 @@ async function run(): Promise<void> {
     assert.equal(starterPlan.monthlyPriceCents, 499, "monthlyPriceCents 应为 499");
     assert.equal(starterPlan.monthlyQuota, 150, "monthlyQuota 应为 150");
 
-    // 超额包配置
-    assert.ok(Array.isArray(data.overagePacks), "overagePacks 应为数组");
-    assert.equal(data.overagePacks.length, 1, "STARTER 应有 1 个超额包");
-    assert.equal(
-      data.overagePacks[0].packCode,
-      "OVERAGE_100_299",
-      "超额包 packCode 应匹配",
-    );
-    assert.equal(data.overagePacks[0].credits, 100, "超额包 credits 应为 100");
+    // 超额包已下线：响应不得残留相关字段
+    assert.ok(!("overagePacks" in data), "响应不应包含 overagePacks");
+    assert.ok(!("overagePackRemaining" in data), "响应不应包含 overagePackRemaining");
+    assert.ok(!("recentPurchases" in data), "响应不应包含 recentPurchases");
 
-    console.log("✅ 测试 1 通过：Starter 月付活跃订阅 + 余额 + 最近购买记录");
+    console.log("✅ 测试 1 通过：Starter 月付活跃订阅 + 余额");
   }
 
   // ---- 测试 2：新安装店铺（无订阅）返回 Free + welcome + Free monthly 余额 ----
@@ -298,7 +222,6 @@ async function run(): Promise<void> {
       includedRemaining: 25,  // Free monthly 余额
       includedPeriodType: "MONTHLY",
       welcomeRemaining: 50,   // 安装欢迎额度
-      overagePackRemaining: 0,
       totalRemaining: 75,
     };
 
@@ -312,12 +235,7 @@ async function run(): Promise<void> {
     assert.equal(data.includedRemaining, 25, "includedRemaining 应为 25（Free monthly）");
     assert.equal(data.includedPeriodType, "MONTHLY", "includedPeriodType 应为 MONTHLY");
     assert.equal(data.welcomeRemaining, 50, "welcomeRemaining 应为 50（安装欢迎额度）");
-    assert.equal(data.overagePackRemaining, 0, "overagePackRemaining 应为 0");
     assert.equal(data.totalRemaining, 75, "totalRemaining 应为 75");
-    assert.deepEqual(data.recentPurchases, [], "新店铺无购买记录");
-
-    // Free 计划的超额包
-    assert.equal(data.overagePacks.length, 1, "FREE 计划应有 1 个超额包");
 
     console.log("✅ 测试 2 通过：新安装店铺返回 Free + welcome + Free monthly 余额");
   }
@@ -349,7 +267,6 @@ async function run(): Promise<void> {
       includedRemaining: 10,
       includedPeriodType: "MONTHLY",
       welcomeRemaining: 0,
-      overagePackRemaining: 0,
       totalRemaining: 10,
     };
 
@@ -375,8 +292,7 @@ async function run(): Promise<void> {
       includedRemaining: 3500,
       includedPeriodType: "ANNUAL",
       welcomeRemaining: 500,
-      overagePackRemaining: 200,
-      totalRemaining: 4200,
+      totalRemaining: 4000,
     };
 
     const res = await callLoader();
@@ -389,16 +305,7 @@ async function run(): Promise<void> {
     assert.equal(data.includedRemaining, 3500, "includedRemaining 应为 3500");
     assert.equal(data.includedPeriodType, "ANNUAL", "includedPeriodType 应为 ANNUAL");
     assert.equal(data.welcomeRemaining, 500, "welcomeRemaining 应为 500");
-    assert.equal(data.overagePackRemaining, 200, "overagePackRemaining 应为 200");
-    assert.equal(data.totalRemaining, 4200, "totalRemaining 应为 4200");
-
-    // Growth 年付超额包
-    assert.equal(data.overagePacks.length, 1, "GROWTH 应有 1 个超额包");
-    assert.equal(
-      data.overagePacks[0].packCode,
-      "OVERAGE_200_499",
-      "超额包 packCode 应为 OVERAGE_200_499",
-    );
+    assert.equal(data.totalRemaining, 4000, "totalRemaining 应为 4000");
 
     console.log("✅ 测试 5 通过：年付计划 ANNUAL interval 正确透传");
   }
@@ -416,8 +323,7 @@ async function run(): Promise<void> {
       includedRemaining: 600,
       includedPeriodType: "MONTHLY",
       welcomeRemaining: 1000,
-      overagePackRemaining: 400,
-      totalRemaining: 2000,
+      totalRemaining: 1600,
     };
 
     const res = await callLoader();
@@ -431,11 +337,8 @@ async function run(): Promise<void> {
       "includedRemaining",
       "includedPeriodType",
       "welcomeRemaining",
-      "overagePackRemaining",
       "totalRemaining",
-      "recentPurchases",
       "plans",
-      "overagePacks",
     ];
     for (const key of expectedKeys) {
       assert.ok(key in data, `响应应包含 ${key} 字段`);
@@ -449,70 +352,10 @@ async function run(): Promise<void> {
       }
     }
 
-    // 校验 overagePacks 中每个包都有必需字段
-    const packKeys = ["packCode", "credits", "priceCents", "displayPrice"];
-    for (const pack of data.overagePacks) {
-      for (const key of packKeys) {
-        assert.ok(key in pack, `overagePack 应包含 ${key} 字段`);
-      }
-    }
-
     console.log("✅ 测试 6 通过：响应结构字段完整性校验");
   }
 
-  // ---- 测试 7：多条购买记录按时间降序 ----
-  {
-    resetMocks();
-    mockShopCurrentPlan = "STARTER";
-    mockSubscription = {
-      planCode: "STARTER",
-      billingInterval: "MONTHLY",
-      incrementalScanEnabled: true,
-    };
-    mockBalance = {
-      includedRemaining: 100,
-      includedPeriodType: "MONTHLY",
-      welcomeRemaining: 0,
-      overagePackRemaining: 200,
-      totalRemaining: 300,
-    };
-    mockRecentPurchases = [
-      {
-        packCode: "OVERAGE_100_299",
-        grantedAmount: 100,
-        priceCents: 299,
-        currencyCode: "USD",
-        createdAt: new Date("2026-05-12T10:00:00.000Z"),
-      },
-      {
-        packCode: "OVERAGE_100_299",
-        grantedAmount: 100,
-        priceCents: 299,
-        currencyCode: "USD",
-        createdAt: new Date("2026-05-01T08:00:00.000Z"),
-      },
-    ];
-
-    const res = await callLoader();
-    const data = await res.json();
-
-    assert.equal(data.recentPurchases.length, 2, "应有 2 条购买记录");
-    // mock 已按时间降序排列，验证顺序保持
-    assert.equal(
-      data.recentPurchases[0].createdAt,
-      "2026-05-12T10:00:00.000Z",
-      "第 1 条应是最新的",
-    );
-    assert.equal(
-      data.recentPurchases[1].createdAt,
-      "2026-05-01T08:00:00.000Z",
-      "第 2 条应是较早的",
-    );
-
-    console.log("✅ 测试 7 通过：多条购买记录保持时间降序");
-  }
-
-  // ---- 测试 8：零余额场景 ----
+  // ---- 测试 7：零余额场景 ----
   {
     resetMocks();
     mockShopCurrentPlan = "FREE";
@@ -520,7 +363,6 @@ async function run(): Promise<void> {
       includedRemaining: 0,
       includedPeriodType: "MONTHLY",
       welcomeRemaining: 0,
-      overagePackRemaining: 0,
       totalRemaining: 0,
     };
 
@@ -531,9 +373,8 @@ async function run(): Promise<void> {
     assert.equal(data.totalRemaining, 0, "totalRemaining 应为 0");
     assert.equal(data.includedRemaining, 0, "includedRemaining 应为 0");
     assert.equal(data.welcomeRemaining, 0, "welcomeRemaining 应为 0");
-    assert.equal(data.overagePackRemaining, 0, "overagePackRemaining 应为 0");
 
-    console.log("✅ 测试 8 通过：零余额场景");
+    console.log("✅ 测试 7 通过：零余额场景");
   }
 
   console.log("\n🎉 api.billing.summary 路由测试全部通过");

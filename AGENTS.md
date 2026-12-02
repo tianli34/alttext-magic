@@ -26,6 +26,7 @@
 
 - 严格纪律: 禁脑补; 须报告文档/代码冲突; 未经明确指示严禁读取其他文档(.md/.txt/.pdf 等)
 - 使用技能: 需要读取 schema.prisma 时使用 `pq` 命令 (详见 `.agents/skills/prisma-query/SKILL.md`)
+- Shell: 一律使用 PowerShell, 禁止用 bash/Git Bash/POSIX sh 语法(如 `/dev/null`、`$VAR`、`export`、`ls -la`)作为默认; 确需 POSIX shell 时先说明理由。原因: 本机为 Windows, 用户日常环境是 PowerShell
 
 ## 编码规范
 

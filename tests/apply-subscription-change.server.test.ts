@@ -38,7 +38,6 @@ function makeBucket(
     id,
     shopId: 'shop-001',
     billingSubscriptionId: 'sub-001',
-    overagePackPurchaseId: null,
     bucketType,
     status: 'ACTIVE',
     cycleKey,
