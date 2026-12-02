@@ -2,6 +2,7 @@
  * File: app/components/billing/PlanCard.tsx
  * Purpose: 单个计划卡片组件，展示计划名称、价格、额度与操作按钮。
  */
+import type { CSSProperties } from 'react';
 import type { PlanKey, BillingInterval, PlanSummary } from './types';
 
 interface PlanCardProps {
@@ -17,7 +18,31 @@ interface PlanCardProps {
   actionDisabled?: boolean;
   /** 当前计划（用于判断升级/降级） */
   currentPlan?: PlanKey | null;
+  /**
+   * Shopify 托管方案选择页地址。
+   *
+   * 有值时按钮渲染为普通链接（`target="_top"`），点击即顶层导航：
+   * 同步的用户手势不会被浏览器当作弹窗拦截。为 null/undefined 时
+   * 回退到 `onAction`（接口式入口），仅用于配置缺失的兜底场景。
+   */
+  planSelectionUrl?: string | null;
 }
+
+/** 主操作按钮/链接的共享外观（链接需要显式居中与去下划线） */
+const actionStyle: CSSProperties = {
+  display: 'block',
+  width: '100%',
+  padding: '0.5rem 1rem',
+  border: 'none',
+  borderRadius: '0.5rem',
+  background: 'var(--p-color-bg-fill-brand, #008060)',
+  color: 'var(--p-color-text-brand-on-bg-fill, #ffffff)',
+  font: 'inherit',
+  fontWeight: 600,
+  textAlign: 'center',
+  textDecoration: 'none',
+  boxSizing: 'border-box',
+};
 
 /** 格式化美分价格为美元字符串 */
 function formatPrice(cents: number): string {
@@ -62,6 +87,7 @@ export function PlanCard({
   onAction,
   actionDisabled = false,
   currentPlan,
+  planSelectionUrl,
 }: PlanCardProps) {
   const price =
     plan.planKey === 'FREE'
@@ -162,35 +188,36 @@ export function PlanCard({
             type="button"
             disabled
             style={{
-              display: 'block',
-              width: '100%',
-              padding: '0.5rem 1rem',
+              ...actionStyle,
               border: '1px solid var(--p-color-border-brand, #008060)',
-              borderRadius: '0.5rem',
               background: 'transparent',
               color: 'var(--p-color-text-brand, #008060)',
-              font: 'inherit',
-              fontWeight: 600,
               cursor: 'default',
             }}
           >
             {buttonLabel}
           </button>
+        ) : planSelectionUrl ? (
+          /*
+           * 直接顶层导航：点击即跳转 Shopify 托管的方案选择页。
+           * 不用「先请求接口再 window.open」——异步之后用户激活已失效，
+           * 顶层导航会被浏览器拦截，商家就卡在原地无法完成升级/降级。
+           */
+          <a
+            href={planSelectionUrl}
+            target="_top"
+            rel="noopener noreferrer"
+            style={actionStyle}
+          >
+            {buttonLabel}
+          </a>
         ) : (
           <button
             type="button"
             disabled={actionDisabled}
             onClick={() => onAction(plan.planKey, interval)}
             style={{
-              display: 'block',
-              width: '100%',
-              padding: '0.5rem 1rem',
-              border: 'none',
-              borderRadius: '0.5rem',
-              background: 'var(--p-color-bg-fill-brand, #008060)',
-              color: 'var(--p-color-text-brand-on-bg-fill, #ffffff)',
-              font: 'inherit',
-              fontWeight: 600,
+              ...actionStyle,
               cursor: actionDisabled ? 'not-allowed' : 'pointer',
               opacity: actionDisabled ? 0.6 : 1,
             }}

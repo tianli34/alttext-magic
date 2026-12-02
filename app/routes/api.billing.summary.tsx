@@ -21,6 +21,10 @@ import {
   APP_OPEN_SYNC_MAX_WAIT_MS,
 } from "../../server/modules/billing/sync-on-app-open.server";
 import { PLAN_CONFIGS } from "../../server/config/plans";
+import {
+  buildPlanSelectionUrl,
+  PlanChangeError,
+} from "../../server/modules/billing/plan-change.service";
 import type { PlanKey, BillingInterval } from "../../server/modules/billing/billing.types";
 
 const logger = createLogger({ module: "api.billing.summary" });
@@ -56,6 +60,18 @@ export interface BillingSummaryResponse {
   welcomeRemaining: number;
   totalRemaining: number;
   plans: PlanSummary[];
+  /**
+   * Shopify 托管的方案选择页地址。
+   *
+   * 由服务端在本次请求内生成并下发，前端把「升级/降级」渲染成普通链接
+   * （`target="_top"`），点击即完成顶层导航。这样做的原因：
+   * 旧实现是「点击 → await fetch → window.open」，异步之后浏览器已丢失
+   * 用户激活（user activation），顶层导航会被当成弹窗直接拦截，表现为
+   * 「点了升级没有任何反应」，审核方无法进入 Shopify 审批页。
+   *
+   * 缺少应用 handle 等配置时为 null，前端回退到接口式变更入口。
+   */
+  planSelectionUrl: string | null;
 }
 
 // ============================================================================
@@ -129,6 +145,21 @@ export const loader = async ({
     isPublic: config.isPublic,
   }));
 
+  // ---- 6b. 托管方案页地址 ----
+  // 配置缺失不阻断摘要（页面仍要展示计划与额度），只是前端不给直达链接。
+  let planSelectionUrl: string | null = null;
+  try {
+    planSelectionUrl = buildPlanSelectionUrl(shopDomain);
+  } catch (err) {
+    logger.warn(
+      {
+        shopId,
+        code: err instanceof PlanChangeError ? err.code : "UNKNOWN",
+      },
+      "无法生成托管方案页地址，Billing 页将不提供直达升级链接",
+    );
+  }
+
   // ---- 7. 组装响应 ----
   const response: BillingSummaryResponse = {
     currentPlan,
@@ -141,6 +172,7 @@ export const loader = async ({
     welcomeRemaining: balance.welcomeRemaining,
     totalRemaining: balance.totalRemaining,
     plans,
+    planSelectionUrl,
   };
 
   logger.info(

@@ -264,6 +264,7 @@ export default function AppBillingPage() {
               currentPlan={data.currentPlan}
               onAction={handlePlanAction}
               actionDisabled={changing}
+              planSelectionUrl={data.planSelectionUrl}
             />
           ))}
         </div>

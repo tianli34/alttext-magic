@@ -36,6 +36,12 @@ export interface BillingSummaryResponse {
   welcomeRemaining: number;
   totalRemaining: number;
   plans: PlanSummary[];
+  /**
+   * Shopify 托管方案选择页地址，由服务端生成。
+   * 前端用它渲染普通链接（`target="_top"`），点击即顶层导航；
+   * 为 null 表示配置缺失，回退到接口式变更入口。
+   */
+  planSelectionUrl: string | null;
 }
 
 /** 额度桶类型（与后端 CreditBucketType 对齐） */
