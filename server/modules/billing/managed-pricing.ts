@@ -57,6 +57,10 @@ const PLAN_HANDLE_MAP: Readonly<Record<string, ManagedPlanTarget>> = {
   'growth-annual': { planKey: 'GROWTH', interval: 'ANNUAL' },
   'pro-monthly': { planKey: 'PRO', interval: 'MONTHLY' },
   'pro-annual': { planKey: 'PRO', interval: 'ANNUAL' },
+  // MAX 为 private plan（后台不公开、方案页不展示），但存量商家仍持有该合约，
+  // 必须能识别，否则每次同步都「保持本地现状」，currentPeriodEnd 永远不推进。
+  'max-monthly': { planKey: 'MAX', interval: 'MONTHLY' },
+  'max-annual': { planKey: 'MAX', interval: 'ANNUAL' },
 };
 
 /** 计划名 → PlanKey（用于 handle 未写周期时的退化匹配） */
@@ -65,6 +69,7 @@ const PLAN_NAME_TO_KEY: Readonly<Record<string, PlanKey>> = {
   starter: 'STARTER',
   growth: 'GROWTH',
   pro: 'PRO',
+  max: 'MAX',
 };
 
 /** 托管定价计费周期 → 本地计费周期 */

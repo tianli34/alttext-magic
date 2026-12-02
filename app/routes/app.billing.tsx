@@ -114,11 +114,11 @@ export default function AppBillingPage() {
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(5, 1fr)',
+                  gridTemplateColumns: 'repeat(4, 1fr)',
                   gap: '16px',
                 }}
               >
-                {Array.from({ length: 5 }).map((_, i) => (
+                {Array.from({ length: 4 }).map((_, i) => (
                   <div
                     key={i}
                     style={{
@@ -202,6 +202,13 @@ export default function AppBillingPage() {
   /* ---------------------------------------------------------------- */
   /*  正常渲染                                                          */
   /* ---------------------------------------------------------------- */
+  // 购买列表只展示公开档位；private plan（MAX）不公开，不能引导商家去 Shopify
+  // 方案页购买（该页不展示它）。但商家已是 MAX 时必须保留其卡片，否则会失去
+  // 「当前计划」标识，因此按「公开 或 当前计划」过滤。
+  const visiblePlans = data.plans.filter(
+    (plan) => plan.isPublic || plan.planKey === data.currentPlan,
+  );
+
   return (
     <s-page heading="Billing">
       {/* 全局错误提示 */}
@@ -248,7 +255,7 @@ export default function AppBillingPage() {
         />
 
         <div className={planGridStyles.planGrid}>
-          {data.plans.map((plan) => (
+          {visiblePlans.map((plan) => (
             <PlanCard
               key={plan.planKey}
               plan={plan}

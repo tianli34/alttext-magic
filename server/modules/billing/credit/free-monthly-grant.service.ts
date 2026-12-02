@@ -14,7 +14,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { createLogger } from '../../../utils/logger.js';
 import { grantCreditBucket } from './grant-credit.server.js';
-import { getFreeCycleKey } from '../plan-config.js';
+import { getFreeCycleKey, FREE_MONTHLY_CREDITS } from '../plan-config.js';
 
 // ----------------------------------------------------------------------------
 // Logger
@@ -43,9 +43,6 @@ export interface FreeMonthlyGrantResult {
 // ----------------------------------------------------------------------------
 // 常量
 // ----------------------------------------------------------------------------
-
-/** Free 计划月配额 */
-const FREE_MONTHLY_CREDITS = 25;
 
 /** 额度桶类型 */
 const FREE_BUCKET_TYPE = 'FREE_MONTHLY_INCLUDED' as const;

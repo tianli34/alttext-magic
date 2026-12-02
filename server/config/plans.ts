@@ -43,6 +43,7 @@ export const PLAN_CONFIGS: Readonly<Record<PlanKey, PlanConfig>> = {
     monthlyQuota: 25,
     annualTotalCredits: 0,
     incrementalScanEnabled: false,
+    isPublic: true,
   },
 
   STARTER: {
@@ -53,6 +54,7 @@ export const PLAN_CONFIGS: Readonly<Record<PlanKey, PlanConfig>> = {
     monthlyQuota: 150,
     annualTotalCredits: 150 * 12, // 1800
     incrementalScanEnabled: true,
+    isPublic: true,
     paidWelcome: PAID_WELCOME_MAP.STARTER,
   },
 
@@ -64,6 +66,7 @@ export const PLAN_CONFIGS: Readonly<Record<PlanKey, PlanConfig>> = {
     monthlyQuota: 350,
     annualTotalCredits: 350 * 12, // 4200
     incrementalScanEnabled: true,
+    isPublic: true,
     paidWelcome: PAID_WELCOME_MAP.GROWTH,
   },
 
@@ -75,6 +78,7 @@ export const PLAN_CONFIGS: Readonly<Record<PlanKey, PlanConfig>> = {
     monthlyQuota: 800,
     annualTotalCredits: 800 * 12, // 9600
     incrementalScanEnabled: true,
+    isPublic: true,
     paidWelcome: PAID_WELCOME_MAP.PRO,
   },
 
@@ -86,6 +90,8 @@ export const PLAN_CONFIGS: Readonly<Record<PlanKey, PlanConfig>> = {
     monthlyQuota: 2000,
     annualTotalCredits: 2000 * 12, // 24000
     incrementalScanEnabled: true,
+    // MAX 为 private plan：Shopify 托管方案页不展示，仅存量商家可见
+    isPublic: false,
     paidWelcome: PAID_WELCOME_MAP.MAX,
   },
 } as const;

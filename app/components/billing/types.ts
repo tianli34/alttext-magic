@@ -18,6 +18,8 @@ export interface PlanSummary {
   monthlyQuota: number;
   annualTotalCredits: number;
   incrementalScanEnabled: boolean;
+  /** 是否为公开可购计划：false 表示 private plan（如 MAX），不进入购买列表 */
+  isPublic: boolean;
 }
 
 /** GET /api/billing/summary 响应体 */

@@ -16,6 +16,10 @@ import prisma from "../db.server";
 import { authenticate } from "../shopify.server";
 import { createLogger } from "../../server/utils/logger";
 import { getCreditBalance } from "../../server/modules/billing/credit/credit-balance.server";
+import {
+  syncBillingOnAppOpen,
+  APP_OPEN_SYNC_MAX_WAIT_MS,
+} from "../../server/modules/billing/sync-on-app-open.server";
 import { PLAN_CONFIGS } from "../../server/config/plans";
 import type { PlanKey, BillingInterval } from "../../server/modules/billing/billing.types";
 
@@ -34,6 +38,8 @@ interface PlanSummary {
   monthlyQuota: number;
   annualTotalCredits: number;
   incrementalScanEnabled: boolean;
+  /** 是否为公开可购计划：false 表示 private plan（如 MAX），商家中无法在 Shopify 方案页购买 */
+  isPublic: boolean;
 }
 
 /** GET /api/billing/summary 响应体 */
@@ -62,6 +68,12 @@ export const loader = async ({
   // ---- 1. 鉴权 ----
   const { session } = await authenticate.admin(request);
   const shopDomain = session.shop;
+
+  // ---- 1b. 进店复查 ----
+  // 计费摘要展示的是「当前真实套餐」：本轮若能在等待上限内拿到 Shopify 侧最新状态，
+  // 返回的就是同步后的数据；超时则先返回本地数据（复查在后台继续完成），
+  // 避免 Partner API 排队把接口拖成秒级。
+  await syncBillingOnAppOpen(shopDomain, { waitMs: APP_OPEN_SYNC_MAX_WAIT_MS });
 
   // ---- 2. 查找 shop ----
   const shop = await prisma.shop.findUnique({
@@ -104,6 +116,8 @@ export const loader = async ({
   const balance = await getCreditBalance(shopId);
 
   // ---- 6. 获取所有计划配置 ----
+  // 注意：这里返回全部档位（含 private plan），因为当前计划可能是 MAX，
+  // 前端「当前计划与配额」区块需要用它取展示名与配额；购买列表由前端按 isPublic 过滤。
   const plans: PlanSummary[] = Object.values(PLAN_CONFIGS).map((config) => ({
     planKey: config.planKey,
     displayName: config.displayName,
@@ -112,6 +126,7 @@ export const loader = async ({
     monthlyQuota: config.monthlyQuota,
     annualTotalCredits: config.annualTotalCredits,
     incrementalScanEnabled: config.incrementalScanEnabled,
+    isPublic: config.isPublic,
   }));
 
   // ---- 7. 组装响应 ----

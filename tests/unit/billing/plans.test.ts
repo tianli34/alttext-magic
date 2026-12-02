@@ -12,6 +12,7 @@ import {
   PLAN_CONFIGS,
   formatPriceCents,
 } from '../../../server/config/plans';
+import { FREE_MONTHLY_CREDITS } from '../../../server/modules/billing/plan-config';
 import { PLAN_KEYS } from '../../../server/modules/billing/billing.types';
 
 /** 付费计划列表（排除 FREE） */
@@ -63,6 +64,15 @@ describe('计划配置不变量', () => {
   it('安装欢迎额度配置完整', () => {
     expect(INSTALL_WELCOME.credits).toBeGreaterThan(0);
     expect(INSTALL_WELCOME.cycleKeyTag).toBe('WELCOME:INSTALL');
+  });
+
+  it('MAX 是唯一 private plan，不进入公开可购列表', () => {
+    const privatePlans = PLAN_KEYS.filter((key) => !PLAN_CONFIGS[key].isPublic);
+    expect(privatePlans).toEqual(['MAX']);
+  });
+
+  it('Free 月配额只有计划配置一处来源', () => {
+    expect(FREE_MONTHLY_CREDITS).toBe(PLAN_CONFIGS.FREE.monthlyQuota);
   });
 });
 

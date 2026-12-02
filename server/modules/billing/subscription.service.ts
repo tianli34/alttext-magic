@@ -20,6 +20,12 @@
  * ### 幂等
  * - 通过 externalSubscriptionId 唯一约束保证重复同步不产生重复记录；
  * - 状态无变化时直接返回 changed=false，不触碰数据库。
+ *
+ * ### 账期末复查
+ * 预约降级/取消在「确认时」发 webhook，但在「真正生效时」不会再发，
+ * 因此同步发现 cancelAtEndOfCycle / pendingUpdate 时，会额外排一个
+ * 「周期末 + 60s」的一次性同步任务（见 period-end-recheck.server.ts），
+ * 避免权益收回只能等每 6 小时的批量兜底。
  */
 
 import type {
@@ -40,6 +46,7 @@ import {
   isInTrial,
   resolvePlanFromSubscription,
 } from './managed-pricing.js';
+import { schedulePeriodEndRecheck } from './period-end-recheck.server.js';
 
 // ----------------------------------------------------------------------------
 // Logger
@@ -344,6 +351,18 @@ export async function syncSubscriptionFromShopify(
       },
       '商家存在下一周期待生效变更',
     );
+  }
+
+  // 账期末的降级/取消真正生效时，Shopify 不会再发 APP_SUBSCRIPTIONS_UPDATE，
+  // 只能主动复查。这里为「已预约周期末取消」或「存在待生效变更」的订阅
+  // 排一个「周期末 + 60s」的一次性同步任务，把收回延迟从最长 6 小时压到分钟级。
+  // 只定闹钟、不推断下一周期套餐，套餐仍然只由 activeSubscription 决定。
+  if (mapped.cancelAtEndOfCycle || result.subscription.pendingUpdate) {
+    await schedulePeriodEndRecheck({
+      shopDomain,
+      currentPeriodEnd: mapped.currentPeriodEnd,
+      reason: mapped.cancelAtEndOfCycle ? 'cancel-at-end-of-cycle' : 'pending-update',
+    });
   }
 
   log.info(

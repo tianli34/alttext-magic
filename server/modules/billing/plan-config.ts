@@ -25,6 +25,19 @@ export function getPlanConfig(planKey: PlanKey): PlanConfig {
 }
 
 // ============================================================================
+// 派生常量
+// ============================================================================
+
+/**
+ * Free 计划月配额。
+ *
+ * 唯一来源为 `PLAN_CONFIGS.FREE.monthlyQuota`。安装初始化、月度自动发放、
+ * 降级补发等多处都发放该额度，任何一处写死字面量都会在调整 Free 配额后造成
+ * 「不同入口发不同数量」的静默不一致，因此统一从这里取。
+ */
+export const FREE_MONTHLY_CREDITS: number = PLAN_CONFIGS.FREE.monthlyQuota;
+
+// ============================================================================
 // 额度计算
 // ============================================================================
 
@@ -32,7 +45,7 @@ export function getPlanConfig(planKey: PlanKey): PlanConfig {
  * 获取指定计划在给定计费周期下的 included 额度数。
  * - 月付：返回 monthlyQuota
  * - 年付：返回 annualTotalCredits（= 12 × monthlyQuota）
- * - FREE 计划固定返回 monthlyQuota（25），忽略 interval 参数
+ * - FREE 计划固定返回 monthlyQuota（见 FREE_MONTHLY_CREDITS），忽略 interval 参数
  */
 export function getIncludedCredits(planKey: PlanKey, interval: BillingInterval): number {
   const config = getPlanConfig(planKey);
@@ -49,7 +62,7 @@ export function getIncludedCredits(planKey: PlanKey, interval: BillingInterval):
  * 付费计划等价于 getIncludedCredits(planKey, 'ANNUAL')。
  *
  * 注意：FREE 计划无年付形态（annualTotalCredits 配置为 0，订阅变更走降级分支），
- * 不经过 getIncludedCredits 的 FREE 特例（该特例固定返回月配额 25），此处返回 0。
+ * 不经过 getIncludedCredits 的 FREE 特例（该特例固定返回月配额），此处返回 0。
  */
 export function getAnnualIncludedCredits(planKey: PlanKey): number {
   if (planKey === 'FREE') {

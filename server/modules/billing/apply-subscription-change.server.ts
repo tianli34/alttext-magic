@@ -30,6 +30,7 @@ import type { SyncSubscriptionResult } from './subscription.service.js';
 import type { CreditBucketType } from './billing.types.js';
 import type { BillingInterval, PlanKey } from './billing.types.js';
 import {
+  FREE_MONTHLY_CREDITS,
   getIncludedCredits,
   getFreeCycleKey,
   getPaidWelcomeCredits,
@@ -51,9 +52,6 @@ const log = createLogger({ module: 'apply-subscription-change' });
 
 /** 首次付费欢迎额度 cycleKey（全局唯一，仅发放一次） */
 const FIRST_PAID_WELCOME_CYCLE_KEY = 'WELCOME:FIRST_PAID';
-
-/** Free 计划月配额 */
-const FREE_MONTHLY_CREDITS = 25;
 
 // ----------------------------------------------------------------------------
 // 类型

@@ -80,6 +80,14 @@ export interface PlanConfig {
   /** 是否启用自动增量扫描 */
   incrementalScanEnabled: boolean;
 
+  /**
+   * 是否为公开可购计划（是否出现在 Shopify 托管方案页）。
+   *
+   * MAX 为 private plan：Shopify 后台未公开，方案页不展示，商家无法自行购买；
+   * 应用内计划列表必须据此隐藏，否则点击会跳到方案页却找不到对应档位。
+   */
+  isPublic: boolean;
+
   /** 首次付费欢迎额度（仅付费计划） */
   paidWelcome?: PaidWelcomeConfig;
 }

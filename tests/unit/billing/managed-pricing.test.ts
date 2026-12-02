@@ -98,6 +98,35 @@ describe('resolvePlanFromHandle', () => {
     });
   });
 
+  it('MAX（private plan）同样能命中，存量商家不会退化为未识别', () => {
+    expect(resolvePlanFromHandle('max-monthly', 'EVERY_30_DAYS')).toEqual({
+      planKey: 'MAX',
+      interval: 'MONTHLY',
+    });
+    expect(resolvePlanFromHandle('max-annual', 'ANNUAL')).toEqual({
+      planKey: 'MAX',
+      interval: 'ANNUAL',
+    });
+    // handle 只写计划名时按 billingPeriod 补齐
+    expect(resolvePlanFromHandle('MAX', 'ANNUAL')).toEqual({
+      planKey: 'MAX',
+      interval: 'ANNUAL',
+    });
+  });
+
+  it('每个可映射计划（含 MAX）都有 monthly/annual 两个 handle', () => {
+    for (const plan of ['starter', 'growth', 'pro', 'max']) {
+      expect(resolvePlanFromHandle(`${plan}-monthly`, 'EVERY_30_DAYS')).toEqual({
+        planKey: plan.toUpperCase(),
+        interval: 'MONTHLY',
+      });
+      expect(resolvePlanFromHandle(`${plan}-annual`, 'ANNUAL')).toEqual({
+        planKey: plan.toUpperCase(),
+        interval: 'ANNUAL',
+      });
+    }
+  });
+
   it('未识别的 handle 返回 null（不得擅自降级）', () => {
     expect(resolvePlanFromHandle('enterprise-custom', 'ANNUAL')).toBeNull();
   });

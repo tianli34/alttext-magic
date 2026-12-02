@@ -1,22 +1,17 @@
 /**
  * Billing 计划卡片网格响应式布局。
- * 桌面端五列 / 平板三列 / 小屏两列 / 手机单列。
+ * 公开可购档位为四档（Free / Starter / Growth / Pro）；MAX 为 private plan 不展示，
+ * 仅存量 MAX 商家会多出「当前计划」一张卡。
+ * 桌面端四列 / 平板两列 / 手机单列。
  */
 .planGrid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: var(--p-space-4, 16px);
 }
 
-/* 小平板（<=1024px）：三列 */
+/* 平板（<=1024px）：两列 */
 @media (max-width: 1024px) {
-  .planGrid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-/* 平板（<=768px）：两列 */
-@media (max-width: 768px) {
   .planGrid {
     grid-template-columns: repeat(2, 1fr);
   }

@@ -268,6 +268,10 @@ model Shop {
   scanScopeFlags          Json      @default("{\"PRODUCT_MEDIA\":true,\"FILES\":true,\"COLLECTION_IMAGE\":true,\"ARTICLE_IMAGE\":true}") @map("scan_scope_flags")
   scanScopeUpdatedAt      DateTime? @map("scan_scope_updated_at") @db.Timestamptz(3)
   firstPaidBonusGrantedAt DateTime? @map("first_paid_bonus_granted_at") @db.Timestamptz(3)
+  /// 上次「商家打开应用」触发的订阅复查时间，仅用于进店复查的节流
+  /// （Partner API 限流 4 req/s，不能在每个 loader 里直接打）。
+  /// 注意：它不等于订阅状态更新时间，订阅落库时间看 billing_subscription.updated_at。
+  billingLastSyncedAt    DateTime? @map("billing_last_synced_at") @db.Timestamptz(3)
   lastPublishedScopeFlags Json?     @map("last_published_scope_flags")
   lastPublishedScanJobId  String?   @map("last_published_scan_job_id")
   lastPublishedAt         DateTime? @map("last_published_at") @db.Timestamptz(3)

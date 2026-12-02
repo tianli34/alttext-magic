@@ -5,12 +5,13 @@
  *          扫描状态提示条与重新扫描按钮。
  */
 import type { LoaderFunctionArgs } from "react-router";
-import { useLoaderData, useLocation, useNavigate } from "react-router";
+import { redirect, useLoaderData, useLocation, useNavigate } from "react-router";
 import { useState, useEffect, useCallback } from "react";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { getBootstrapData } from "../../server/modules/bootstrap/bootstrap.service";
+import { syncBillingOnAppOpen } from "../../server/modules/billing/sync-on-app-open.server";
 import { ImageStatusPie, type ImageGroupStats } from "../components/dashboard/ImageStatusPie";
 import { QuotaSummary } from "../components/dashboard/QuotaSummary";
 import { ScanProgressFloat } from "../components/dashboard/ScanProgressFloat";
@@ -51,8 +52,20 @@ interface DashboardData {
 /* ------------------------------------------------------------------ */
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
+  // 兜底：托管定价回跳若落在 application_url（`/app`）而不是 `/`，
+  // `plan_handle` 会停在这里，必须转到计费页触发订阅同步，避免最长 6 小时的展示滞后。
+  const requestUrl = new URL(request.url);
+  if (requestUrl.searchParams.has("plan_handle")) {
+    throw redirect(`/app/billing?${requestUrl.searchParams.toString()}`);
+  }
+
   const { session } = await authenticate.admin(request);
   const shopDomain = session.shop;
+
+  // 进店复查：账期末降级/取消真正生效时 Shopify 不再发 webhook，
+  // 商家打开应用是成本最低的主动复查时机（5 分钟节流，见 sync-on-app-open）。
+  // 故意不 await：Partner API 进程内串行，阻塞 loader 会把首屏拖到几秒。
+  void syncBillingOnAppOpen(shopDomain);
 
   const shop = await prisma.shop.findUnique({
     where: { shopDomain },

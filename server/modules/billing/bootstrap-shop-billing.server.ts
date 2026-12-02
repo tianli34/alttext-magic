@@ -2,7 +2,7 @@
  * File: server/modules/billing/bootstrap-shop-billing.server.ts
  * Purpose: 新安装店铺默认额度初始化服务。
  *          在 OAuth/install 完成后被调用，为店铺创建 Free 计划订阅、
- *          发放安装欢迎额度 (WELCOME 50) 和当月 Free 配额 (FREE_MONTHLY_INCLUDED 25)。
+ *          发放安装欢迎额度 (WELCOME 50) 和当月 Free 配额 (FREE_MONTHLY_INCLUDED)。
  *
  * 设计要点：
  *   - 全部逻辑幂等：重复调用不会重复发放额度或重复创建订阅。
@@ -15,24 +15,18 @@ import type { PrismaClient } from '@prisma/client';
 import { createLogger } from '../../utils/logger.js';
 import { grantCreditBucket } from './credit/grant-credit.server.js';
 import {
+  FREE_MONTHLY_CREDITS,
   getFreeCycleKey,
   getInstallWelcomeCredits,
   getInstallWelcomeCycleKey,
+  getPlanConfig,
 } from './plan-config.js';
-import { getPlanConfig } from './plan-config.js';
 
 // ----------------------------------------------------------------------------
 // Logger
 // ----------------------------------------------------------------------------
 
 const log = createLogger({ module: 'bootstrap-shop-billing' });
-
-// ----------------------------------------------------------------------------
-// 常量
-// ----------------------------------------------------------------------------
-
-/** Free 计划月配额 */
-const FREE_MONTHLY_CREDITS = 25;
 
 // ----------------------------------------------------------------------------
 // 类型
@@ -66,7 +60,7 @@ export interface BootstrapShopBillingResult {
  * ### 流程
  * 1. 创建或查找 `billing_subscription`（FREE, NONE, ACTIVE）
  * 2. 发放安装欢迎额度：WELCOME(50), cycleKey = `WELCOME:INSTALL`
- * 3. 发放当月 Free 配额：FREE_MONTHLY_INCLUDED(25), cycleKey = `FREE:YYYY-MM`
+ * 3. 发放当月 Free 配额：FREE_MONTHLY_INCLUDED, cycleKey = `FREE:YYYY-MM`
  *
  * ### 幂等保证
  * - `billing_subscription`：通过 shopId + planCode + status 查找已存在记录。
@@ -143,7 +137,7 @@ export async function bootstrapShopBilling(
     db,
   );
 
-  // ---- 3. 发放当月 Free 配额 FREE_MONTHLY_INCLUDED(25) ----
+  // ---- 3. 发放当月 Free 配额 FREE_MONTHLY_INCLUDED ----
   const freeCycleKey = getFreeCycleKey(now);
   // 当月 Free 配额到期时间：下月 1 日 UTC
   const expiresAt = new Date(

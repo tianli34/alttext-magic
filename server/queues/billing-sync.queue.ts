@@ -21,6 +21,20 @@ export interface BillingSyncJobData {
   source: string;
 }
 
+/** 入列选项（延时 / 去重键后缀） */
+export interface EnqueueBillingSyncOptions {
+  /**
+   * 延迟毫秒数。缺省或 <=0 表示立即执行。
+   * 用于「账期末定点复查」：在 currentPeriodEnd 之后排一次性任务。
+   */
+  delayMs?: number;
+  /**
+   * jobId 后缀，用于区分同店铺的多次延迟任务。
+   * 缺省时沿用 `billing-sync:{shopDomain}` 的立即任务去重语义。
+   */
+  jobIdSuffix?: string;
+}
+
 /** 单例队列实例（懒初始化） */
 let _queue: Queue<BillingSyncJobData> | null = null;
 
@@ -42,18 +56,29 @@ export function getBillingSyncQueue(): Queue<BillingSyncJobData> {
 
 /**
  * 将订阅同步任务入队 BullMQ（单 shop 模式）。
- * @param data 包含 shopDomain 和 source 的任务数据
+ * @param data    包含 shopDomain 和 source 的任务数据
+ * @param options 可选延时与去重键后缀（账期末定点复查使用）
  */
-export async function enqueueBillingSync(data: BillingSyncJobData): Promise<void> {
+export async function enqueueBillingSync(
+  data: BillingSyncJobData,
+  options?: EnqueueBillingSyncOptions,
+): Promise<void> {
   const queue = getQueue();
 
-  // 使用 shopDomain 作为 jobId 实现去重
+  // 使用 shopDomain 作为 jobId 实现去重；带后缀时按「店铺 + 后缀」去重，
+  // 保证同一账期末只排一个复查任务，而不会与立即同步任务互相顶掉。
   const jobId = data.shopDomain
-    ? `billing-sync:${data.shopDomain}`
+    ? options?.jobIdSuffix
+      ? `billing-sync:${data.shopDomain}:${options.jobIdSuffix}`
+      : `billing-sync:${data.shopDomain}`
     : `billing-sync:batch:${Date.now()}`;
+
+  const delay = options?.delayMs && options.delayMs > 0 ? options.delayMs : undefined;
 
   await queue.add("billing-sync", data, {
     jobId,
+    delay,
+    // 延迟任务不应因排队时间被误判为过期
     attempts: 3,
     backoff: { type: "exponential", delay: 5_000 },
     removeOnComplete: { count: 100 },
@@ -61,7 +86,7 @@ export async function enqueueBillingSync(data: BillingSyncJobData): Promise<void
   });
 
   logger.info(
-    { shopDomain: data.shopDomain, source: data.source },
+    { shopDomain: data.shopDomain, source: data.source, jobId, delay },
     "billing-sync.queue.enqueued",
   );
 }
