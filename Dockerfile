@@ -1,8 +1,12 @@
 # ============================================================================
 # alttext-magic 生产镜像（Railway 部署用）
 # 说明：
-#   - 仓库只提交 pnpm-lock 之外的锁文件（.gitignore 忽略 pnpm-lock.yaml），
-#     因此安装阶段使用 --no-frozen-lockfile。
+#   - pnpm-lock.yaml 已提交进仓库，安装阶段强制 --frozen-lockfile。
+#     原因：曾用 --no-frozen-lockfile，每次构建都会重新解析传递依赖，
+#     一旦解析到「刚发布、tarball 尚未同步到 CDN」的版本（如
+#     electron-to-chromium@1.5.497），构建就会 ERR_PNPM_FETCH_404 失败。
+#     改了 package.json 依赖后必须本地重跑 pnpm install 并提交锁文件，
+#     否则构建会在 deps 阶段直接失败（这是有意的：宁可失败也不要静默漂移）。
 #   - 同一镜像内含两套入口：
 #       web    → dist-worker/server/web-server.js（默认 CMD）
 #       worker → dist-worker/worker/bootstrap.js
@@ -33,11 +37,12 @@ FROM base AS deps
 # 构建期用占位值即可，不会真正连接数据库。
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
 
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml .npmrc ./
+# 锁文件必须存在：缺失时让 COPY 直接失败，而不是退化成重新解析依赖。
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # ── 构建 ────────────────────────────────────────────────────
 FROM deps AS build

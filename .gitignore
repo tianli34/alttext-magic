@@ -26,7 +26,9 @@ database.sqlite
 
 package-lock.json
 yarn.lock
-pnpm-lock.yaml
+# pnpm-lock.yaml 必须提交：Docker 构建用 pnpm install --frozen-lockfile，
+# 没有锁文件时每次构建都会重解析传递依赖（曾因解析到刚发布、tarball 未同步的
+# electron-to-chromium@1.5.497 而 ERR_PNPM_FETCH_404 构建失败）。
 
 /extensions/*/dist
 
