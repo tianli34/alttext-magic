@@ -233,6 +233,8 @@ export async function convergeProduct(
   const impactedTargetIdList = Array.from(impactedTargetIds);
 
   // 6. 重算每个相关 Target 的 present_status (当前存在状态)
+  //    原先逐个 altTarget.update, 每个目标多一次串行往返; 该值只有 PRESENT / NOT_FOUND 两态,
+  //    按状态分组后各发一次 updateMany 即可, 往返次数与目标数无关。
   const allUsages = await tx.imageUsage.findMany({
     where: {
       altTargetId: { in: impactedTargetIdList },
@@ -253,12 +255,31 @@ export async function convergeProduct(
     }
   }
 
+  const presentTargetIds: string[] = [];
+  const absentTargetIds: string[] = [];
   for (const targetId of impactedTargetIdList) {
-    const isPresent = hasPresentByTargetId.get(targetId) || false;
-    await tx.altTarget.update({
-      where: { id: targetId },
+    if (hasPresentByTargetId.get(targetId) === true) {
+      presentTargetIds.push(targetId);
+    } else {
+      absentTargetIds.push(targetId);
+    }
+  }
+
+  if (presentTargetIds.length > 0) {
+    await tx.altTarget.updateMany({
+      where: { id: { in: presentTargetIds } },
       data: {
-        presentStatus: isPresent ? PresentStatus.PRESENT : PresentStatus.NOT_FOUND,
+        presentStatus: PresentStatus.PRESENT,
+        lastPublishedScanJobId: scanJobId
+      }
+    });
+  }
+
+  if (absentTargetIds.length > 0) {
+    await tx.altTarget.updateMany({
+      where: { id: { in: absentTargetIds } },
+      data: {
+        presentStatus: PresentStatus.NOT_FOUND,
         lastPublishedScanJobId: scanJobId
       }
     });
