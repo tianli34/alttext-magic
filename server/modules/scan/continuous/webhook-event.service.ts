@@ -23,8 +23,17 @@ import { createLogger } from "../../../utils/logger";
 
 const logger = createLogger({ module: "webhook-event" });
 
-/** Debounce 合并窗口（秒） */
+/** Debounce 合并窗口（秒）：delayed job 的触发时刻 */
 const DEBOUNCE_WINDOW_SEC = 60;
+
+/**
+ * debounce key 的 TTL（秒），必须显著大于窗口。
+ * 若 TTL 与窗口相同，key 会在 delayed job 触发的同一时刻过期，
+ * consume() 取不到 webhookEventId（生产表现为 debounce.processor.key_not_found），
+ * 事件永久停在 PENDING、Dashboard 一直显示「同步中」。
+ * 这里留 2 个窗口的宽限，覆盖 worker 重启、容器休眠导致的执行延迟。
+ */
+const DEBOUNCE_KEY_TTL_SEC = DEBOUNCE_WINDOW_SEC * 3;
 
 export type SkipReason = "PLAN" | "SCOPE" | "NO_IMAGE_CHANGE";
 
@@ -211,7 +220,7 @@ export async function routeDebounceWebhook(params: {
     topic,
     resourceId,
     webhookEventId,
-    DEBOUNCE_WINDOW_SEC,
+    DEBOUNCE_KEY_TTL_SEC,
   );
 
   if (result.acquired) {
@@ -237,7 +246,7 @@ export async function routeDebounceWebhook(params: {
       topic,
       resourceId,
       webhookEventId,
-      DEBOUNCE_WINDOW_SEC,
+      DEBOUNCE_KEY_TTL_SEC,
     );
 
     if (result.previousWebhookEventId) {
