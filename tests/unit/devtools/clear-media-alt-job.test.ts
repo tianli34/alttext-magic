@@ -365,5 +365,33 @@ describe('isDevToolsEnabled', () => {
     expect(isDevToolsEnabled()).toBe(true);
     vi.unstubAllEnvs();
   });
+
+  it('生产环境可通过 DEV_TOOLS_SHOPS 只放开指定店铺', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('ENABLE_DEV_TOOLS', '');
+    vi.stubEnv(
+      'DEV_TOOLS_SHOPS',
+      ' Test-Shop.myshopify.com , other.myshopify.com ',
+    );
+
+    // 命中白名单（忽略大小写与空白）
+    expect(isDevToolsEnabled('test-shop.myshopify.com')).toBe(true);
+    expect(isDevToolsEnabled('TEST-SHOP.myshopify.com')).toBe(true);
+    expect(isDevToolsEnabled('other.myshopify.com')).toBe(true);
+    // 未命中白名单
+    expect(isDevToolsEnabled('real-store.myshopify.com')).toBe(false);
+    // 不传店铺不命中白名单（防调用方漏传导致意外放开）
+    expect(isDevToolsEnabled()).toBe(false);
+
+    vi.unstubAllEnvs();
+  });
+
+  it('DEV_TOOLS_SHOPS 未配置时生产环境仍全关', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('ENABLE_DEV_TOOLS', '');
+    vi.stubEnv('DEV_TOOLS_SHOPS', '');
+    expect(isDevToolsEnabled('any-shop.myshopify.com')).toBe(false);
+    vi.unstubAllEnvs();
+  });
 });
 

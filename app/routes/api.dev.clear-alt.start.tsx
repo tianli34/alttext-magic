@@ -3,7 +3,8 @@
  * Purpose: [TEMP-DEVTOOLS] POST /api/dev/clear-alt/start —— Dashboard 临时按钮入口，
  *          以后台任务方式启动「清空当前店铺全部产品图片 alt」（等价 npm run clear:alt）。
  *
- *          仅非生产环境可用：NODE_ENV === "production" 且未显式 ENABLE_DEV_TOOLS=1 时返回 404。
+ *          开关按店铺判定（见 isDevToolsEnabled）：非生产环境默认可用；生产环境仅在
+ *          ENABLE_DEV_TOOLS=1 或 DEV_TOOLS_SHOPS 白名单命中当前店铺时可用，否则 404。
  *          只作用于当前登录店铺（session.shop），不接受任意 shop 参数，避免误伤其他店铺。
  *
  * 请求体: { mode?: "clear" | "pending", apply?: boolean }
@@ -43,15 +44,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
 
-  // 临时工具：生产环境直接视为不存在
-  if (!isDevToolsEnabled()) {
+  // 先鉴权取店铺，再做开关判定：白名单是「按店」放开的，必须先知道是谁
+  const { session } = await authenticate.admin(request);
+
+  // 临时工具：未放开的店铺一律视为不存在（生产环境默认全关）
+  if (!isDevToolsEnabled(session.shop)) {
     return Response.json(
       { error: "Not found (dev-only tool)" },
       { status: 404 },
     );
   }
-
-  const { session } = await authenticate.admin(request);
 
   let body: unknown;
   try {

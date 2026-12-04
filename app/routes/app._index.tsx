@@ -15,8 +15,9 @@ import { syncBillingOnAppOpen } from "../../server/modules/billing/sync-on-app-o
 import { ImageStatusPie, type ImageGroupStats } from "../components/dashboard/ImageStatusPie";
 import { QuotaSummary } from "../components/dashboard/QuotaSummary";
 import { ScanProgressFloat } from "../components/dashboard/ScanProgressFloat";
-// [TEMP-DEVTOOLS] 临时脚本入口面板，生产构建下不会渲染（见下方 import.meta.env.DEV 判断）
+// [TEMP-DEVTOOLS] 临时脚本入口面板：开发构建下常驻，生产构建下仅对白名单店铺渲染
 import { ClearMediaAltPanel } from "../components/dashboard/ClearMediaAltPanel";
+import { isDevToolsEnabled } from "../../server/modules/devtools/clear-media-alt-job.server";
 import { GenerationFlow } from "../components/generation/GenerationFlow";
 import { useGenerationFlow } from "../hooks/useGenerationFlow";
 import { useSidePanelRail } from "../hooks/useSidePanelRail";
@@ -34,6 +35,8 @@ import styles from "../components/dashboard/DashboardAnchor.module.css";
 interface DashboardLoaderData {
   /** 是否需要确认说明页 */
   needsNoticeAck: boolean;
+  /** [TEMP-DEVTOOLS] 当前店铺是否放开临时工具（生产构建下用于决定面板是否渲染） */
+  devToolsEnabled: boolean;
 }
 
 /** GET /api/dashboard 响应体（与 DashboardData 对齐） */
@@ -80,6 +83,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   return Response.json({
     needsNoticeAck: bootstrap.needsNoticeAck,
+    // 按店铺判定：本机开发全开，生产只放开 DEV_TOOLS_SHOPS 里的店
+    devToolsEnabled: isDevToolsEnabled(shopDomain),
   });
 };
 
@@ -142,6 +147,10 @@ export default function AppDashboardPage() {
 
 function DashboardContent() {
   const timezone = useTimezone();
+  // [TEMP-DEVTOOLS] 与 loader 同源：生产构建下仅白名单店铺渲染工具面板
+  const devToolsEnabled = (
+    useLoaderData<typeof loader>() as DashboardLoaderData
+  ).devToolsEnabled;
   // fetch 请求显式携带会话令牌：嵌入 iframe 内 cookie 会话可能被拦，
   // 鉴权失败时服务端会重定向到 HTML 页，非 JSON 响应体会让 .json() 抛浏览器原生报错
   const shopify = useAppBridge();
@@ -494,8 +503,8 @@ function DashboardContent() {
             {/* 当前额度卡片 */}
             <QuotaSummary />
 
-            {/* [TEMP-DEVTOOLS] 临时脚本入口：清空店铺产品图片 alt，仅开发环境渲染 */}
-            {import.meta.env.DEV && (
+            {/* [TEMP-DEVTOOLS] 临时脚本入口：开发构建常驻，生产仅白名单店铺渲染 */}
+            {(import.meta.env.DEV || devToolsEnabled) && (
               <ClearMediaAltPanel onFinished={refreshDashboard} />
             )}
           </s-stack>

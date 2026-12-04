@@ -98,13 +98,46 @@ globalForClearAltJobs.__alttextClearAltJobs = jobs;
 
 // ── 开关 ──────────────────────────────────────────────────────────────
 /**
- * 临时工具总开关：生产环境默认关闭（返回 404），
- * 本地需要联调生产构建时可显式 ENABLE_DEV_TOOLS=1 强制打开。
+ * 店铺白名单解析：`DEV_TOOLS_SHOPS=a.myshopify.com,b.myshopify.com`
+ * 逗号分隔、忽略大小写与空白；未配置时为空集合（= 不额外放开任何店）。
  */
-export function isDevToolsEnabled(): boolean {
+function parseDevToolsShops(raw: string | undefined): Set<string> {
+  if (!raw) {
+    return new Set<string>();
+  }
+  return new Set(
+    raw
+      .split(",")
+      .map((item) => item.trim().toLowerCase())
+      .filter((item) => item.length > 0),
+  );
+}
+
+/** 店铺域名归一化（与 Shopify session.shop 的形态对齐：小写、无首尾空白） */
+function normalizeShopDomain(shopDomain: string): string {
+  return shopDomain.trim().toLowerCase();
+}
+
+/**
+ * 临时工具开关，三档优先级：
+ *   1. ENABLE_DEV_TOOLS=1 —— 全开（本机联调生产构建用），所有店铺可用；
+ *   2. DEV_TOOLS_SHOPS 命中当前店铺 —— 只对白名单店放开（生产灰度回归用）；
+ *   3. NODE_ENV !== "production" —— 非生产环境默认全开。
+ *
+ * 不传 shopDomain 时不会命中白名单（避免调用方漏传导致意外放开）。
+ */
+export function isDevToolsEnabled(shopDomain?: string): boolean {
   if (process.env.ENABLE_DEV_TOOLS === "1") {
     return true;
   }
+
+  if (shopDomain) {
+    const shops = parseDevToolsShops(process.env.DEV_TOOLS_SHOPS);
+    if (shops.has(normalizeShopDomain(shopDomain))) {
+      return true;
+    }
+  }
+
   return process.env.NODE_ENV !== "production";
 }
 

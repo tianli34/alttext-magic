@@ -8,8 +8,9 @@
  *                已有草稿仍在 → 候选收敛为「待写回」；
  *                待生成生产器 = mode=pending：额外删草稿并把候选复位 INITIAL
  *                → 候选落在「待生成」（见 server/modules/devtools/pending-generation.core.server.ts）。
- *          入口: app/routes/app._index.tsx 中仅在 import.meta.env.DEV 时渲染本组件；
- *                服务端 api.dev.clear-alt.* 另有 NODE_ENV !== "production" 开关。
+ *          入口: app/routes/app._index.tsx 中开发构建常驻渲染；生产构建下仅当 loader
+ *                判定当前店铺在 DEV_TOOLS_SHOPS 白名单内（或 ENABLE_DEV_TOOLS=1）才渲染；
+ *                服务端 api.dev.clear-alt.* 用同一个 isDevToolsEnabled(session.shop) 判定。
  *          ⚠️ 生产上线前删除本文件 + app/routes/api.dev.clear-alt.*.tsx
  *            + server/modules/devtools/ + app._index.tsx 内的 [TEMP-DEVTOOLS] 代码块。
  */
