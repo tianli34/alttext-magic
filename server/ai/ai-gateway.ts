@@ -69,6 +69,7 @@ function buildModelProviders(): ProviderEntry[] {
           endpoint,
           timeoutMs: TIMEOUT_MS,
           label: cfg.label,
+          disableReasoning: env.AI_DISABLE_REASONING,
         }),
         name: `${providerName}/${model}`,
       };

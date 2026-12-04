@@ -26,6 +26,18 @@ export interface OpenAIProviderConfig {
   endpoint?: string;
   timeoutMs: number;
   label: string;
+  /** 是否关闭模型推理；仅对 OpenRouter 端点生效，默认 true */
+  disableReasoning?: boolean;
+}
+
+/** 判定端点是否为 OpenRouter 网关（reasoning 是网关扩展字段，原生端点不认识） */
+function isOpenRouterEndpoint(endpoint: string): boolean {
+  try {
+    const { hostname } = new URL(endpoint);
+    return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
+  } catch {
+    return false;
+  }
 }
 
 interface OpenAIChatResponse {
@@ -54,6 +66,7 @@ export class OpenAICompatibleProvider implements AIProvider {
     this.config = {
       ...config,
       endpoint: config.endpoint ?? "https://api.openai.com",
+      disableReasoning: config.disableReasoning ?? true,
     };
   }
 
@@ -77,6 +90,11 @@ export class OpenAICompatibleProvider implements AIProvider {
     );
     const url = `${endpoint}/v1/chat/completions`;
 
+    // 关闭推理：reasoning.enabled=false 等价于 effort:"none"（OpenRouter 语义），
+    // 不可用 exclude:true —— 那只是隐藏 reasoning 内容，token 照常计费并占用 max_tokens。
+    // 原生 OpenAI / Azure 端点不认识该字段，传入会因未知参数直接 400，故按端点判定。
+    const reasoningDisabled = this.config.disableReasoning && isOpenRouterEndpoint(endpoint);
+
     const body = JSON.stringify({
       model,
       messages: [
@@ -97,12 +115,13 @@ export class OpenAICompatibleProvider implements AIProvider {
       ],
       max_tokens: 300,
       temperature: 0.3,
+      ...(reasoningDisabled ? { reasoning: { enabled: false } } : {}),
     });
 
     const start = Date.now();
     const startStr = localTimestamp(new Date(start));
     const modelName = `${providerName}/${model}`;
-    log.info({ event: "provider.call.start", modelName, startTime: startStr }, `[${this.tierLabel}] AI 模型调用开始`);
+    log.info({ event: "provider.call.start", modelName, startTime: startStr, reasoning: reasoningDisabled ? "disabled" : "default" }, `[${this.tierLabel}] AI 模型调用开始`);
 
     let raceSettled = false;
 

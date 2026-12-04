@@ -127,6 +127,14 @@ const envSchema = z.object({
   // fake: 本地/测试用 FakeAIProvider；real: 使用真实主/副模型
   AI_PROVIDER: z.enum(["fake", "real"]).default("fake"),
 
+  // 关闭模型推理（thinking）—— 仅注入 OpenRouter 端点，其他端点自动忽略该配置
+  // 理由：Alt Text 属短文本任务，推理 token 只会挤占 max_tokens 配额并抬高首字延迟。
+  // 默认 true（不填即关闭）；显式设为 false / 0 可重新开启。
+  AI_DISABLE_REASONING: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false" && value !== "0"),
+
   // 主模型配置
   AI_PRIMARY_PROVIDER: z.string().min(1).default("openai"),
   AI_PRIMARY_MODEL: z.string().min(1).default("gpt-4o"),
