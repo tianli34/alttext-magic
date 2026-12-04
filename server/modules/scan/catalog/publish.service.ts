@@ -31,6 +31,49 @@ const logger = createLogger({ module: "publish-service" });
 
 const DEFAULT_LOCALE = "default";
 
+/** 发布阶段耗时采样：记录某一段的墙钟耗时与处理条数。 */
+interface PublishPhaseSample {
+  /** 段名，与代码分支一一对应 */
+  name: string;
+  /** 距上一次采样的耗时(毫秒) */
+  durationMs: number;
+  /** 该段处理的记录条数，用于换算单条成本 */
+  items: number;
+}
+
+/**
+ * 发布阶段计时器。
+ *
+ * 背景：publish 阶段此前只有 start / done 两端日志，线上出现「发布耗时异常」时
+ * 无法判断时间落在哪个子阶段，只能靠代码结构反推。
+ *
+ * 采用「顺序打点」模型：每次 mark 记录距上一次 mark 的间隔，
+ * 因此各段 durationMs 之和即阶段总耗时，无需维护起止配对，也不改变原有控制流。
+ */
+class PublishPhaseTimer {
+  private readonly startedAt = Date.now();
+  private lastMarkAt = this.startedAt;
+  private readonly samples: PublishPhaseSample[] = [];
+
+  mark(name: string, items = 0): void {
+    const current = Date.now();
+    this.samples.push({
+      name,
+      durationMs: current - this.lastMarkAt,
+      items,
+    });
+    this.lastMarkAt = current;
+  }
+
+  get totalMs(): number {
+    return Date.now() - this.startedAt;
+  }
+
+  snapshot(): PublishPhaseSample[] {
+    return this.samples;
+  }
+}
+
 /**
  * 单块事务的 SQL 往返预算(1 = 一次往返)。
  *
@@ -140,6 +183,8 @@ export interface PublishScanResultInput {
 export async function publishScanResult(
   input: PublishScanResultInput,
 ): Promise<PublishExecutionResult> {
+  const phaseTimer = new PublishPhaseTimer();
+
   const scanJob = await prisma.scanJob.findUnique({
     where: { id: input.scanJobId },
     select: {
@@ -229,6 +274,8 @@ export async function publishScanResult(
       },
     }),
   ]);
+
+  phaseTimer.mark("load_scan_results", resultTargets.length + resultUsages.length);
 
   // [DEBUG] 诊断日志：追踪 derive 结果中的 PRODUCT_MEDIA 数据量
   logger.info(
@@ -351,6 +398,8 @@ export async function publishScanResult(
       },
     );
 
+    phaseTimer.mark("product_media_converge", productMediaUsages.length);
+
     // 1b. Sweep (缺席商品清理)
     // 找出数据库中已有 PRESENT 商品引用、但本次扫描结果未返回的商品，
     // 视为已从 Shopify 删除，对其实施空收敛以将其 usages / targets 标记为 NOT_FOUND
@@ -410,6 +459,8 @@ export async function publishScanResult(
           logChunkSplit("PRODUCT_MEDIA_ABSENT_SWEEP", scanJob.shopId, scanJob.id, info),
       },
     );
+
+    phaseTimer.mark("product_media_absent_sweep", absentProductIds.length);
   }
 
   // 2. 处理 FILES 类型的资源（FILES 无 usage，直接基于 resultTargets）
@@ -456,6 +507,8 @@ export async function publishScanResult(
           logChunkSplit("FILES", scanJob.shopId, scanJob.id, info),
       },
     );
+
+    phaseTimer.mark("files", fileTargetsToPublish.length);
   }
 
   // 3. 处理 COLLECTION_IMAGE 类型的资源（通过 convergeCollection 共享收敛规则）
@@ -548,6 +601,11 @@ export async function publishScanResult(
           logChunkSplit("COLLECTION_IMAGE_ABSENT_SWEEP", scanJob.shopId, scanJob.id, info),
       },
     );
+
+    phaseTimer.mark(
+      "collection",
+      collectionTargets.length + absentCollections.length,
+    );
   }
 
   // 4. 处理 ARTICLE_IMAGE 类型的资源
@@ -590,6 +648,8 @@ export async function publishScanResult(
     );
     absentIds.forEach((targetId) => impactedTargetIds.add(targetId));
     counts.publishedTargetCount += absentIds.length;
+
+    phaseTimer.mark("article", articleTargets.length);
   }
 
   // 5. 对 ARTICLE_IMAGE 和 FILES 类型的受影响 targets 进行 candidate/projection 更新计算
@@ -617,6 +677,8 @@ export async function publishScanResult(
         logChunkSplit("IMPACTED_TARGETS", scanJob.shopId, scanJob.id, info),
     },
   );
+
+  phaseTimer.mark("impacted_targets", impactedTargetIds.size);
 
   // [DEBUG] 诊断日志：追踪 lastPublishedScopeFlags 写入值
   const scopeFlagsToWrite = normalizeJsonForPrisma(scanJob.scopeFlags);
@@ -652,6 +714,19 @@ export async function publishScanResult(
       },
     });
   });
+
+  phaseTimer.mark("finalize");
+
+  // 分段耗时明细：用于定位 publish 阶段的实际瓶颈段，按执行顺序输出
+  logger.info(
+    {
+      shopId: input.shopId,
+      scanJobId: input.scanJobId,
+      totalMs: phaseTimer.totalMs,
+      samples: phaseTimer.snapshot(),
+    },
+    "publish.phase-timings",
+  );
 
   logger.info(
     {
