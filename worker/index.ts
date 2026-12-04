@@ -2,7 +2,7 @@
  * File: worker/index.ts
  * Purpose: 启动 BullMQ worker，注册 webhook、扫描、生成、写回、计费与清理等队列处理器。
  */
-import { Worker, Job } from "bullmq";
+import { Worker, Job, UnrecoverableError } from "bullmq";
 import { processWebhookEvent } from "../server/modules/webhook/webhook-process.service.js";
 import { registerWebhookTopicHandlers } from "./register-webhook-handlers.js";
 import {
@@ -298,51 +298,64 @@ const writebackWorker = new Worker<WritebackJobData>(
   },
 );
 
-const continuousScanDebounceWorker = new Worker<
-  ContinuousScanDebouncePayload | ContinuousScanProductPayload | ContinuousScanCollectionPayload
->(
-  CONTINUOUS_SCAN_QUEUE_NAME,
-  async (job) => {
-    if (job.name !== JOB_DEBOUNCE) return;
-    await withJobLogger(job, async () => {
-      await processContinuousScanDebounceJob(job.data as ContinuousScanDebouncePayload);
-    });
-  },
-  {
-    connection: continuousScanConnection,
-    concurrency: 10,
-  },
-);
+/** continuous-scan 队列的三类 Job 数据联合类型 */
+type ContinuousScanJobData =
+  | ContinuousScanDebouncePayload
+  | ContinuousScanProductPayload
+  | ContinuousScanCollectionPayload;
 
-const continuousScanProductWorker = new Worker<
-  ContinuousScanDebouncePayload | ContinuousScanProductPayload | ContinuousScanCollectionPayload
->(
-  CONTINUOUS_SCAN_QUEUE_NAME,
-  async (job) => {
-    if (job.name !== JOB_PRODUCT) return;
-    await withJobLogger(job, async () => {
-      await processContinuousScanProductJob(job as Job<ContinuousScanProductPayload>);
-    });
-  },
-  {
-    connection: continuousScanConnection,
-    concurrency: 3,
-  },
-);
+/**
+ * continuous-scan 队列并发上限。
+ * 等价于历史设计的上限（商品 3 + 集合 3）；debounce 任务只做入队，耗时可忽略。
+ */
+const CONTINUOUS_SCAN_CONCURRENCY = 6;
 
-const continuousScanCollectionWorker = new Worker<
-  ContinuousScanDebouncePayload | ContinuousScanProductPayload | ContinuousScanCollectionPayload
->(
+/**
+ * continuous-scan 队列唯一 Worker，按 job.name 分发到对应处理器。
+ *
+ * 注意：同一队列注册多个 Worker（各自过滤 job.name 后直接 return）会让任务被
+ * 错误的 Worker 抢到并「静默完成」——例如 debounce job 被 product worker 取走，
+ * 处理器从未执行、job 却记为成功，对应 webhook 事件永久停在 PENDING。
+ * 因此这里必须单 Worker + 显式分发，未知 job 名直接失败而不是静默返回。
+ */
+const continuousScanWorker = new Worker<ContinuousScanJobData>(
   CONTINUOUS_SCAN_QUEUE_NAME,
   async (job) => {
-    if (job.name !== JOB_COLLECTION) return;
-    await withJobLogger(job, async () => {
-      await processContinuousScanCollectionJob(job as Job<ContinuousScanCollectionPayload>);
-    });
+    switch (job.name) {
+      case JOB_DEBOUNCE:
+        await withJobLogger(job, async () => {
+          await processContinuousScanDebounceJob(
+            job.data as ContinuousScanDebouncePayload,
+          );
+        });
+        return;
+
+      case JOB_PRODUCT:
+        await withJobLogger(job, async () => {
+          await processContinuousScanProductJob(
+            job as Job<ContinuousScanProductPayload>,
+          );
+        });
+        return;
+
+      case JOB_COLLECTION:
+        await withJobLogger(job, async () => {
+          await processContinuousScanCollectionJob(
+            job as Job<ContinuousScanCollectionPayload>,
+          );
+        });
+        return;
+
+      default:
+        // 未知 job 名必须显式失败：静默成功会吞掉任务，让事件永久卡在 PENDING
+        throw new UnrecoverableError(
+          `continuous-scan.unknown_job_name: ${job.name}`,
+        );
+    }
   },
   {
     connection: continuousScanConnection,
-    concurrency: 3,
+    concurrency: CONTINUOUS_SCAN_CONCURRENCY,
   },
 );
 
@@ -512,36 +525,12 @@ writebackWorker.on("ready", () => {
   );
 });
 
-continuousScanDebounceWorker.on("ready", () => {
+continuousScanWorker.on("ready", () => {
   logger.info(
     {
       queue: CONTINUOUS_SCAN_QUEUE_NAME,
-      jobName: JOB_DEBOUNCE,
-      concurrency: 10,
-      redis: getRedisConnectionSummary(),
-    },
-    "worker.ready",
-  );
-});
-
-continuousScanProductWorker.on("ready", () => {
-  logger.info(
-    {
-      queue: CONTINUOUS_SCAN_QUEUE_NAME,
-      jobName: JOB_PRODUCT,
-      concurrency: 3,
-      redis: getRedisConnectionSummary(),
-    },
-    "worker.ready",
-  );
-});
-
-continuousScanCollectionWorker.on("ready", () => {
-  logger.info(
-    {
-      queue: CONTINUOUS_SCAN_QUEUE_NAME,
-      jobName: JOB_COLLECTION,
-      concurrency: 3,
+      jobNames: [JOB_DEBOUNCE, JOB_PRODUCT, JOB_COLLECTION],
+      concurrency: CONTINUOUS_SCAN_CONCURRENCY,
       redis: getRedisConnectionSummary(),
     },
     "worker.ready",
@@ -724,7 +713,7 @@ writebackWorker.on("completed", (job) => {
   });
 });
 
-continuousScanDebounceWorker.on("completed", (job) => {
+continuousScanWorker.on("completed", (job) => {
   logger.info(
     {
       queue: CONTINUOUS_SCAN_QUEUE_NAME,
@@ -732,31 +721,7 @@ continuousScanDebounceWorker.on("completed", (job) => {
       jobName: job.name,
       shopId: job.data.shopId,
     },
-    "debounce-worker.completed",
-  );
-});
-
-continuousScanProductWorker.on("completed", (job) => {
-  logger.info(
-    {
-      queue: CONTINUOUS_SCAN_QUEUE_NAME,
-      jobId: job.id,
-      jobName: job.name,
-      shopId: job.data.shopId,
-    },
-    "product-worker.completed",
-  );
-});
-
-continuousScanCollectionWorker.on("completed", (job) => {
-  logger.info(
-    {
-      queue: CONTINUOUS_SCAN_QUEUE_NAME,
-      jobId: job.id,
-      jobName: job.name,
-      shopId: job.data.shopId,
-    },
-    "collection-worker.completed",
+    "continuous-scan-worker.completed",
   );
 });
 
@@ -987,7 +952,7 @@ writebackWorker.on("failed", (job, error) => {
     });
 });
 
-continuousScanDebounceWorker.on("failed", (job, error) => {
+continuousScanWorker.on("failed", (job, error) => {
   logger.error(
     {
       queue: CONTINUOUS_SCAN_QUEUE_NAME,
@@ -996,46 +961,15 @@ continuousScanDebounceWorker.on("failed", (job, error) => {
       shopId: job?.data.shopId,
       err: error,
     },
-    "debounce-worker.failed",
+    "continuous-scan-worker.failed",
   );
 });
 
-continuousScanProductWorker.on("failed", (job, error) => {
+continuousScanWorker.on("error", (error) => {
   logger.error(
-    {
-      queue: CONTINUOUS_SCAN_QUEUE_NAME,
-      jobId: job?.id,
-      jobName: job?.name,
-      shopId: job?.data.shopId,
-      err: error,
-    },
-    "product-worker.failed",
+    { queue: CONTINUOUS_SCAN_QUEUE_NAME, err: error },
+    "continuous-scan-worker.error",
   );
-});
-
-continuousScanCollectionWorker.on("failed", (job, error) => {
-  logger.error(
-    {
-      queue: CONTINUOUS_SCAN_QUEUE_NAME,
-      jobId: job?.id,
-      jobName: job?.name,
-      shopId: job?.data.shopId,
-      err: error,
-    },
-    "collection-worker.failed",
-  );
-});
-
-continuousScanDebounceWorker.on("error", (error) => {
-  logger.error({ queue: CONTINUOUS_SCAN_QUEUE_NAME, err: error }, "debounce-worker.error");
-});
-
-continuousScanProductWorker.on("error", (error) => {
-  logger.error({ queue: CONTINUOUS_SCAN_QUEUE_NAME, err: error }, "product-worker.error");
-});
-
-continuousScanCollectionWorker.on("error", (error) => {
-  logger.error({ queue: CONTINUOUS_SCAN_QUEUE_NAME, err: error }, "collection-worker.error");
 });
 
 cleanupWorker.on("failed", (job, error) => {
@@ -1139,9 +1073,7 @@ async function shutdown(signal: string): Promise<void> {
     reservationReaperWorker.close(),
     generateAltWorker.close(),
     writebackWorker.close(),
-    continuousScanDebounceWorker.close(),
-    continuousScanProductWorker.close(),
-    continuousScanCollectionWorker.close(),
+    continuousScanWorker.close(),
     cleanupWorker.close(),
     gdprDeleteWorker.close(),
     lockReaperWorker.close(),
