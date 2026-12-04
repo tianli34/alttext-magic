@@ -78,7 +78,8 @@ async function assertThrows<E extends Error>(
 
 const BASE_REQUEST: GenerateAltRequest = {
   imageUrl: "https://cdn.example.com/products/shoe.jpg",
-  contextSnapshot: { productTitle: "Test Shoe" },
+  // 与 ContextBuilderService 的实际输出同形（key 为 resourceTitle，非 productTitle）
+  contextSnapshot: { resourceType: "PRODUCT", resourceTitle: "Test Shoe" },
   contextMode: AltDraftContextMode.RESOURCE_SPECIFIC,
 };
 
