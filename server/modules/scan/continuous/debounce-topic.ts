@@ -16,15 +16,20 @@
 import { normalizeWebhookTopic } from "../../webhook/webhook-topic-registry";
 
 /**
- * 需要走 debounce 路由（增量扫描）的归一化 topic 集合。
+ * 需要走 debounce 路由（增量扫描）的归一化 topic 列表。
  * - PRODUCTS_UPDATE / COLLECTIONS_UPDATE：编辑现有资源
  * - PRODUCTS_CREATE：新建商品（带图）即时扫描，不依赖 Shopify 是否补发 update
+ *
+ * 导出为数组供聚合查询（SQL IN 条件）复用，避免各处重复硬编码主题字符串。
  */
-const DEBOUNCE_TOPICS: ReadonlySet<string> = new Set([
+export const DEBOUNCE_TOPIC_LIST = [
   "PRODUCTS_CREATE",
   "PRODUCTS_UPDATE",
   "COLLECTIONS_UPDATE",
-]);
+] as const;
+
+/** 需要走 debounce 路由（增量扫描）的归一化 topic 集合。 */
+const DEBOUNCE_TOPICS: ReadonlySet<string> = new Set(DEBOUNCE_TOPIC_LIST);
 
 /** 增量扫描目标资源类型。 */
 export type DebounceTarget = "PRODUCT" | "COLLECTION";

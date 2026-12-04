@@ -3,6 +3,15 @@
  * Purpose: GET /api/dashboard 返回体与内部统计类型。
  */
 import type { CandidateGroupType } from "@prisma/client";
+import type { IncrementalScanFeedback } from "../../../shared/incremental-scan.types";
+
+export type {
+  IncrementalActivityOutcome,
+  IncrementalResourceType,
+  IncrementalScanActivity,
+  IncrementalScanFeedback,
+  IncrementalScanPhase,
+} from "../../../shared/incremental-scan.types";
 
 export interface DashboardGroupStats {
   groupType: CandidateGroupType;
@@ -25,3 +34,7 @@ export interface DashboardData {
   scanScopeFlags: Record<string, boolean>;
 }
 
+/** GET /api/dashboard 的完整响应体 */
+export interface DashboardResponse extends DashboardData {
+  incremental: IncrementalScanFeedback;
+}

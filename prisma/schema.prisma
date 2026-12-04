@@ -387,6 +387,8 @@ model WebhookEvent {
   processingStartedAt  DateTime?          @map("processing_started_at") @db.Timestamptz(3)
   processedAt          DateTime?          @map("processed_at") @db.Timestamptz(3)
   errorMessage         String?            @map("error_message")
+  /// 增量扫描成果摘要：{ added, total }（新增图片数 / 本次同步图片总数），仅 PROCESSED 事件写入
+  resultSummary        Json?              @map("result_summary")
   receivedAt           DateTime           @default(now()) @map("received_at") @db.Timestamptz(3)
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)

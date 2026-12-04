@@ -5,6 +5,7 @@
  */
 
 import type { Job } from "bullmq";
+import { AltPlane } from "@prisma/client";
 import prisma from "../../server/db/prisma.server";
 import { delayJobForLock } from "../../server/services/gates/lockGate";
 import { checkIncrementalEnabled } from "../../server/services/gates/planGate";
@@ -121,8 +122,25 @@ export async function processContinuousScanProductJob(
     }
 
     // 9. 开启数据库事务，整合收敛动作与指纹更新 (8-D2 / 8-A4)
+    //    addedImageCount：本次同步中首次出现的图片数（收敛前无对应 AltTarget），
+    //    作为增量扫描成果写入 webhook_events.result_summary，供 Dashboard 反馈卡展示。
+    const mediaIds = mediaImages.map((m) => m.id);
+    let addedImageCount = 0;
     const now = new Date();
     await prisma.$transaction(async (tx) => {
+      const existingTargets = mediaIds.length
+        ? await tx.altTarget.findMany({
+            where: {
+              shopId,
+              altPlane: AltPlane.FILE_ALT,
+              locale: "default",
+              writeTargetId: { in: mediaIds },
+            },
+            select: { writeTargetId: true },
+          })
+        : [];
+      addedImageCount = mediaIds.length - existingTargets.length;
+
       // 级联同步写入已发布层（不触碰任何待发布草稿状态）
       await convergeProduct(tx, {
         shopId,
@@ -156,7 +174,10 @@ export async function processContinuousScanProductJob(
     });
 
     // 10. WebhookEvent 标记为 PROCESSED，完成全部操作
-    await markProcessed(latestWebhookEventId);
+    await markProcessed(latestWebhookEventId, {
+      added: addedImageCount,
+      total: mediaIds.length,
+    });
 
     logger.info(
       { shopId, productId, latestWebhookEventId },

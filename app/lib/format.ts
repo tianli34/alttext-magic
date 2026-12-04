@@ -94,6 +94,22 @@ export function formatDateTime(dateStr: string, timezone: string): string {
 }
 
 /**
+ * 将 ISO 日期字符串格式化为时区内的时刻（HH:mm）。
+ *
+ * @param dateStr ISO 8601 日期字符串
+ * @param timezone IANA 时区（如 "UTC"）
+ * @returns 24 小时制时刻字符串
+ */
+export function formatTimeOfDay(dateStr: string, timezone: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: timezone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(dateStr));
+}
+
+/**
  * 将数字格式化为带千分位的字符串。
  *
  * @param value 数值

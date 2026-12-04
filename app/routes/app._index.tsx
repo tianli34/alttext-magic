@@ -15,6 +15,8 @@ import { syncBillingOnAppOpen } from "../../server/modules/billing/sync-on-app-o
 import { ImageStatusPie, type ImageGroupStats } from "../components/dashboard/ImageStatusPie";
 import { QuotaSummary } from "../components/dashboard/QuotaSummary";
 import { ScanProgressFloat } from "../components/dashboard/ScanProgressFloat";
+import { IncrementalScanFeedbackCard } from "../components/dashboard/IncrementalScanFeedback";
+import type { IncrementalScanFeedback } from "../../shared/incremental-scan.types";
 // [TEMP-DEVTOOLS] 临时脚本入口面板：开发构建下常驻，生产构建下仅对白名单店铺渲染
 import { ClearMediaAltPanel } from "../components/dashboard/ClearMediaAltPanel";
 import { isDevToolsEnabled } from "../../server/modules/devtools/clear-media-alt-job.server";
@@ -48,6 +50,8 @@ interface DashboardData {
   activeScanJobId: string | null;
   /** 用户当前配置的扫描范围 */
   scanScopeFlags: Record<string, boolean>;
+  /** 增量扫描状态反馈（未启用时 enabled=false，前端不渲染） */
+  incremental: IncrementalScanFeedback;
 }
 
 /* ------------------------------------------------------------------ */
@@ -229,10 +233,12 @@ function DashboardContent() {
   }, [fetchDashboard, refreshKey]);
 
   /* ---------------------------------------------------------------- */
-  /*  当 isScanning 时，定期轮询刷新                                    */
+  /*  当全量扫描进行中或增量扫描同步中时，定期轮询刷新                    */
   /* ---------------------------------------------------------------- */
+  const incrementalSyncing = dashboardData?.incremental?.phase === "SYNCING";
+
   useEffect(() => {
-    if (!dashboardData?.isScanning) {
+    if (!dashboardData?.isScanning && !incrementalSyncing) {
       return;
     }
 
@@ -243,7 +249,7 @@ function DashboardContent() {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [dashboardData?.isScanning]);
+  }, [dashboardData?.isScanning, incrementalSyncing]);
 
   /* ---------------------------------------------------------------- */
   /*  存在进行中的扫描任务时自动拉起进度浮窗（刷新恢复 / onboarding 跳转）  */
@@ -489,9 +495,16 @@ function DashboardContent() {
               </s-box>
             )}
 
+            {/* 增量扫描状态反馈（未启用增量扫描时组件自行返回 null） */}
+            {dashboardData?.incremental && (
+              <IncrementalScanFeedbackCard
+                feedback={dashboardData.incremental}
+              />
+            )}
+
             {/* 上次发布时间 */}
             <s-stack direction="inline" gap="small">
-              <s-text tone="neutral">上次数据更新：</s-text>
+              <s-text tone="neutral">上次全量扫描：</s-text>
               <s-text>
                 {formatRelativeTime(lastPublishedAt, timezone)}
               </s-text>

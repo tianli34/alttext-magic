@@ -79,18 +79,35 @@ export async function markProcessing(id: string): Promise<void> {
   logger.debug({ id }, "webhook-event.mark_processing");
 }
 
+/** 单次增量扫描的成果摘要（写入 webhook_events.result_summary） */
+export interface IncrementalScanResultSummary {
+  /** 本次同步中首次出现的图片数（此前不存在 AltTarget） */
+  added: number;
+  /** 本次同步涉及的图片总数 */
+  total: number;
+  /** 允许作为 Prisma JSON 值直接写入 */
+  [key: string]: number;
+}
+
 /**
- * 将 webhook_event 标记为 PROCESSED，记录处理完成时间。
+ * 将 webhook_event 标记为 PROCESSED，记录处理完成时间与可选成果摘要。
+ *
+ * @param id webhook_event ID
+ * @param summary 成果摘要；不传则保留原值（历史调用方无需改动）
  */
-export async function markProcessed(id: string): Promise<void> {
+export async function markProcessed(
+  id: string,
+  summary?: IncrementalScanResultSummary,
+): Promise<void> {
   await prisma.webhookEvent.update({
     where: { id },
     data: {
       status: "PROCESSED",
       processedAt: new Date(),
+      ...(summary ? { resultSummary: summary } : {}),
     },
   });
-  logger.debug({ id }, "webhook-event.mark_processed");
+  logger.debug({ id, summary }, "webhook-event.mark_processed");
 }
 
 /**
