@@ -6,7 +6,7 @@
  *          - continuous_scan_product：产品增量扫描
  *          - continuous_scan_collection：集合增量扫描
  */
-import { Queue } from "bullmq";
+import { Queue, type JobsOptions } from "bullmq";
 import { queueConnection } from "./connection";
 import { CONTINUOUS_SCAN_QUEUE_NAME } from "../config/queue-names";
 import { createLogger } from "../utils/logger";
@@ -23,14 +23,19 @@ function safe(str: string): string {
   return str.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-/** 单例队列实例（懒初始化），运行时实际为同一 Queue */
-let _queue: Queue<
-  ContinuousScanDebouncePayload | ContinuousScanProductPayload | ContinuousScanCollectionPayload
-> | null = null;
+/** 三类 Job 的 payload 联合类型 */
+type ContinuousScanPayload =
+  | ContinuousScanDebouncePayload
+  | ContinuousScanProductPayload
+  | ContinuousScanCollectionPayload;
 
-function getQueue(): Queue<
-  ContinuousScanDebouncePayload | ContinuousScanProductPayload | ContinuousScanCollectionPayload
-> {
+/** continuous-scan 队列实例类型 */
+type ContinuousScanQueue = Queue<ContinuousScanPayload>;
+
+/** 单例队列实例（懒初始化），运行时实际为同一 Queue */
+let _queue: ContinuousScanQueue | null = null;
+
+function getQueue(): ContinuousScanQueue {
   if (!_queue) {
     _queue = new Queue(CONTINUOUS_SCAN_QUEUE_NAME, {
       connection: queueConnection,
@@ -42,9 +47,7 @@ function getQueue(): Queue<
 /**
  * 获取队列实例（供 scheduler / worker 注册使用）。
  */
-export function getContinuousScanQueue(): Queue<
-  ContinuousScanDebouncePayload | ContinuousScanProductPayload | ContinuousScanCollectionPayload
-> {
+export function getContinuousScanQueue(): ContinuousScanQueue {
   return getQueue();
 }
 
@@ -55,6 +58,52 @@ export const JOB_PRODUCT = "continuous_scan_product";
 export const JOB_COLLECTION = "continuous_scan_collection";
 
 // ---- 入队工具函数 ----
+
+/**
+ * 按 jobId 去重入队，同时保证本次 webhook 事件一定被投递。
+ *
+ * BullMQ 对「已存在的 jobId」会直接返回旧 job 并丢弃新 job（addStandardJob 的
+ * handleDuplicatedJob 分支），而 removeOnComplete / removeOnFail 会保留最近
+ * 1000 条历史 job。若入队前不清理，同一资源的第二次增量更新会被静默丢弃，
+ * 对应 webhook 事件永久停在 PENDING —— Dashboard 反馈卡就表现为「一直同步中」。
+ *
+ * 若历史 job 正处于 active（被 worker 锁定，remove 会抛错），退化为带事件 ID 的
+ * 独立 jobId：宁可再生一次扫描，也不能丢事件。重复扫描由 fingerprintGate 兜底，
+ * 图片未变化时会被标记为 SKIPPED_NO_IMAGE_CHANGE，不会重复写回。
+ *
+ * @param queue 队列实例
+ * @param name Job 名称
+ * @param data Job 数据
+ * @param jobId 去重用的固定 jobId
+ * @param options BullMQ Job 选项
+ * @param uniqueSuffix 退化 jobId 的唯一后缀（通常为 webhook 事件 ID）
+ */
+async function addJobReplacingPrevious(
+  queue: ContinuousScanQueue,
+  name: string,
+  data: ContinuousScanPayload,
+  jobId: string,
+  options: JobsOptions,
+  uniqueSuffix: string,
+): Promise<void> {
+  const existing = await queue.getJob(jobId);
+  if (existing) {
+    try {
+      await existing.remove();
+    } catch (error) {
+      logger.warn(
+        { jobId, err: error },
+        "continuous-scan.queue.remove_existing_job_failed",
+      );
+    }
+  }
+
+  // 仍能查到说明 job 处于 active（被 worker 锁定），改用独立 jobId 避免事件丢失
+  const stillExists = await queue.getJob(jobId);
+  const targetJobId = stillExists ? `${jobId}_${safe(uniqueSuffix)}` : jobId;
+
+  await queue.add(name, data, { ...options, jobId: targetJobId });
+}
 
 /**
  * 将 webhook 事件入列防抖合并阶段。
@@ -89,20 +138,27 @@ export async function enqueueDebounceJob(
 
 /**
  * 将产品增量扫描任务入列。
- * jobId 按 (shopId, productId) 去重，防止同一产品并发扫描。
+ * jobId 按 (shopId, productId) 去重，防止同一产品并发扫描；
+ * 历史 job 会被清理，避免新事件被 BullMQ 去重丢弃。
  */
 export async function enqueueProductScan(
   data: ContinuousScanProductPayload,
 ): Promise<void> {
   const queue = getQueue();
 
-  await queue.add(JOB_PRODUCT, data, {
-    jobId: `product_${safe(data.shopId)}_${safe(data.productId)}`,
-    attempts: 5,
-    backoff: { type: "exponential", delay: 5_000 },
-    removeOnComplete: { count: 1_000 },
-    removeOnFail: { count: 2_000 },
-  });
+  await addJobReplacingPrevious(
+    queue,
+    JOB_PRODUCT,
+    data,
+    `product_${safe(data.shopId)}_${safe(data.productId)}`,
+    {
+      attempts: 5,
+      backoff: { type: "exponential", delay: 5_000 },
+      removeOnComplete: { count: 1_000 },
+      removeOnFail: { count: 2_000 },
+    },
+    data.latestWebhookEventId,
+  );
 
   logger.info(
     { shopId: data.shopId, productId: data.productId },
@@ -112,24 +168,32 @@ export async function enqueueProductScan(
 
 /**
  * 将集合增量扫描任务入列。
- * jobId 按 (shopId, collectionId) 去重，防止同一集合并发扫描。
+ * jobId 按 (shopId, collectionId) 去重，防止同一集合并发扫描；
+ * 历史 job 会被清理，避免新事件被 BullMQ 去重丢弃。
  */
 export async function enqueueCollectionScan(
   data: ContinuousScanCollectionPayload,
 ): Promise<void> {
   const queue = getQueue();
 
-  await queue.add(JOB_COLLECTION, data, {
-    jobId: `collection_${safe(data.shopId)}_${safe(data.collectionId)}`,
-    attempts: 3,
-    backoff: { type: "exponential", delay: 5_000 },
-    removeOnComplete: { count: 1_000 },
-    removeOnFail: { count: 2_000 },
-  });
-logger.info(
-  { shopId: data.shopId, collectionId: data.collectionId },
-  "continuous-scan.queue.collection.enqueued",
-);
+  await addJobReplacingPrevious(
+    queue,
+    JOB_COLLECTION,
+    data,
+    `collection_${safe(data.shopId)}_${safe(data.collectionId)}`,
+    {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 5_000 },
+      removeOnComplete: { count: 1_000 },
+      removeOnFail: { count: 2_000 },
+    },
+    data.latestWebhookEventId,
+  );
+
+  logger.info(
+    { shopId: data.shopId, collectionId: data.collectionId },
+    "continuous-scan.queue.collection.enqueued",
+  );
 }
 
 /**

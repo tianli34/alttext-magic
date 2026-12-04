@@ -7,19 +7,17 @@
 import { ImageUsageType, type Prisma } from "@prisma/client";
 import prisma from "../../../db/prisma.server";
 import { convergeProduct } from "../productConvergence";
+import { extractResourceGid } from "../../webhook/resource-gid";
 import { createLogger } from "../../../utils/logger";
 import { recordMetric } from "../../../../shared/logger/metrics";
 
 const logger = createLogger({ module: "product-delete" });
 
-/** products/delete 事件中商品 ID 的固定前缀 */
-const PRODUCT_GID_PREFIX = "gid://shopify/Product/";
-
 /**
  * 处理商品删除 Webhook 事件。
  *
  * 流程:
- * 1. 从 payload 提取商品 GID（payload 仅含 { "id": "gid://shopify/Product/xxx" }）
+ * 1. 从 payload 提取商品 GID（兼容数字主键与 admin_graphql_api_id，见 resource-gid.ts）
  * 2. 解析 shopId（由 shopDomain 查询）
  * 3. 前置检查: 该商品在 DB 中是否已有 PRODUCT 引用 —— 没有则跳过（从未被扫描/跟踪过）
  * 4. 事务内空收敛: usages / targets → NOT_FOUND，candidate / projection 重算
@@ -34,12 +32,11 @@ export async function handleProductDeletedWebhook(params: {
   const { shopDomain, payload } = params;
 
   // 1. 提取商品 GID
-  const rawId = extractProductId(payload);
-  if (!rawId) {
+  const productId = extractResourceGid(payload, "Product");
+  if (!productId) {
     logger.warn({ shopDomain }, "product-delete.invalid_payload");
     return;
   }
-  const productId = rawId;
 
   // 2. 解析 shopId
   const shop = await prisma.shop.findUnique({
@@ -110,20 +107,4 @@ export async function handleProductDeletedWebhook(params: {
     },
     "product-delete.converged",
   );
-}
-
-/**
- * 从 webhook payload 中提取商品 GID。
- * products/delete 的 payload 仅包含 { "id": "gid://shopify/Product/xxx" }。
- */
-function extractProductId(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") {
-    return null;
-  }
-  const obj = payload as Record<string, unknown>;
-  const id = obj.id;
-  if (typeof id === "string" && id.startsWith(PRODUCT_GID_PREFIX)) {
-    return id;
-  }
-  return null;
 }

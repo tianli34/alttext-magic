@@ -5,7 +5,7 @@
  *
  * Debounce 路由（PRODUCTS_CREATE、PRODUCTS_UPDATE、COLLECTIONS_UPDATE）：
  * - 归一化 topic（统一为大写下划线形态，见 debounce-topic.ts）
- * - 解析 shopId（由 shopDomain 查询）和 resourceId（从 payload 提取）
+ * - 解析 shopId（由 shopDomain 查询）和资源 GID（从 payload 提取，兼容数字主键）
  * - 通过 Redis debounce key 合并窗口期内的重复事件
  * - 首次事件投递 delayed job（60s）到 continuous-scan 队列
  * - 后续事件仅更新 debounce key 并标记旧事件为 COALESCED
@@ -17,28 +17,14 @@
 import prisma from "../../../db/prisma.server";
 import * as debounce from "./debounce.service";
 import { enqueueDebounceDelayedJob } from "../../../queues/continuous-scan.queue";
-import { toCanonicalTopic } from "./debounce-topic";
+import { resolveDebounceTarget, toCanonicalTopic } from "./debounce-topic";
+import { extractResourceGid } from "../../webhook/resource-gid";
 import { createLogger } from "../../../utils/logger";
 
 const logger = createLogger({ module: "webhook-event" });
 
 /** Debounce 合并窗口（秒） */
 const DEBOUNCE_WINDOW_SEC = 60;
-
-/**
- * 从 webhook payload 中提取 resourceId（Shopify GID）。
- * products/update → payload.id (gid://shopify/Product/xxx)
- * collections/update → payload.id (gid://shopify/Collection/xxx)
- */
-function extractResourceId(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") return null;
-  const obj = payload as Record<string, unknown>;
-  const id = obj.id;
-  if (typeof id === "string" && id.startsWith("gid://")) {
-    return id;
-  }
-  return null;
-}
 
 export type SkipReason = "PLAN" | "SCOPE" | "NO_IMAGE_CHANGE";
 
@@ -156,12 +142,15 @@ export async function markFailed(id: string, error: unknown): Promise<void> {
  * Debounce 路由入口：合并窗口期内的重复 webhook 事件。
  *
  * 流程：
- * 1. 解析 resourceId（从 payload.id）
+ * 1. 解析资源类型与资源 GID（兼容数字主键，见 resource-gid.ts）
  * 2. 查询 shopId（从 shopDomain）
  * 3. 持久化 resourceId 到 webhook_event 行
  * 4. tryAcquire(shopId, topic, resourceId, webhookEventId)
  *    - acquired=true  → 投递 delayed job（60s），事件保持 PENDING
  *    - acquired=false → debounce.update 覆盖 webhookEventId，旧事件标 COALESCED
+ *
+ * 无法解析资源或店铺不存在时，事件永远不会被投递，必须直接落 FAILED：
+ * 停在 PENDING 会让 Dashboard 反馈卡一直显示「同步中」。
  */
 export async function routeDebounceWebhook(params: {
   shopDomain: string;
@@ -174,13 +163,17 @@ export async function routeDebounceWebhook(params: {
   // 避免 Shopify 返回的 PRODUCTS_UPDATE 与常量 products/update 形态不一致导致 key 分裂。
   const topic = toCanonicalTopic(params.topic);
 
-  // 1. 提取 resourceId
-  const resourceId = extractResourceId(payload);
-  if (!resourceId) {
-    logger.warn(
+  // 1. 解析目标资源类型与资源 GID
+  const target = resolveDebounceTarget(topic);
+  const resourceId = target
+    ? extractResourceGid(payload, target === "PRODUCT" ? "Product" : "Collection")
+    : null;
+  if (!target || !resourceId) {
+    logger.error(
       { shopDomain, topic, webhookEventId },
       "webhook-event-debounce.no_resource_id",
     );
+    await markFailed(webhookEventId, new Error("debounce.no_resource_id"));
     return;
   }
 
@@ -190,10 +183,11 @@ export async function routeDebounceWebhook(params: {
     select: { id: true },
   });
   if (!shop) {
-    logger.warn(
+    logger.error(
       { shopDomain, topic, webhookEventId },
       "webhook-event-debounce.shop_not_found",
     );
+    await markFailed(webhookEventId, new Error("debounce.shop_not_found"));
     return;
   }
   const shopId = shop.id;
