@@ -25,6 +25,7 @@ import {
 } from "../../../utils/chunked-transaction";
 import { recordMetric } from "../../../../shared/logger/metrics";
 import { convergeProduct } from "../productConvergence";
+import { convergeProductsBatch } from "../productConvergenceBatch";
 import { convergeCollection } from "../collectionConvergence";
 
 const logger = createLogger({ module: "publish-service" });
@@ -84,6 +85,16 @@ class PublishPhaseTimer {
  * 若仍超时, runBatchesWithTimeoutSplit 会自动二分重试。
  */
 const PUBLISH_QUERY_BUDGET = 400;
+
+/**
+ * 1a 批量收敛的单批图片数上限。
+ *
+ * 1a 已改为整块批量收敛(convergeProductsBatch), 往返次数与图片数/商品数基本无关
+ * (固定约 21 次), 单批耗时只受批量 SQL 体积影响。因此不再按"估算往返次数"切块,
+ * 改为按图片数切: 300 张图约对应 300 行 upsert, 单批耗时仍远低于 30s 事务上限。
+ * 实测: 94 张图/56 个商品由 3 批降为 1 批。
+ */
+const PUBLISH_PRODUCT_MEDIA_BATCH_SIZE = 300;
 
 /**
  * 单商品收敛的往返次数估算(与 productConvergence.convergeProduct 的语句一一对应):
@@ -347,15 +358,17 @@ export async function publishScanResult(
     await runBatchesWithTimeoutSplit(
       chunkByWeight(
         [...usagesByProductId.entries()],
-        PUBLISH_QUERY_BUDGET,
-        ([, groupUsages]) =>
-          estimateProductConvergeRoundTrips(groupUsages.length),
+        PUBLISH_PRODUCT_MEDIA_BATCH_SIZE,
+        ([, groupUsages]) => groupUsages.length,
       ),
       async (productBatch) => {
         const partial = await withLongTransaction(async (tx) => {
           const chunkCounts = createEmptyCounts();
 
-          for (const [productId, groupUsages] of productBatch) {
+          // 整块一次性批量收敛：把「每商品多次往返」压成「整批固定次数往返」。
+          // 逐商品调用 convergeProduct 时，每商品都要重复执行 imageUsage/altTarget
+          // 的同构查询，56 个商品约多出 600 次串行往返（实测单次往返约 68ms）。
+          const items = productBatch.map(([productId, groupUsages]) => {
             const mediaImages = groupUsages.map((u) => {
               const target = resultTargetMap.get(
                 buildTargetSliceKey("FILE_ALT", u.writeTargetId, DEFAULT_LOCALE),
@@ -369,23 +382,25 @@ export async function publishScanResult(
             });
 
             const firstUsage = groupUsages[0];
-            const productTitle = firstUsage?.title;
-            const productHandle = firstUsage?.handle;
-
-            const convergeResult = await convergeProduct(tx, {
-              shopId: scanJob.shopId,
+            return {
               productId,
               mediaImages,
-              productTitle,
-              productHandle,
-              scanJobId: scanJob.id,
-            });
+              productTitle: firstUsage?.title ?? null,
+              productHandle: firstUsage?.handle ?? null,
+            };
+          });
 
-            chunkCounts.publishedTargetCount += convergeResult.publishedTargetCount;
-            chunkCounts.publishedUsageCount += convergeResult.publishedUsageCount;
-            chunkCounts.candidateCount += convergeResult.candidateCount;
-            chunkCounts.projectionCount += convergeResult.projectionCount;
-          }
+          const convergeResult = await convergeProductsBatch(tx, {
+            shopId: scanJob.shopId,
+            scanJobId: scanJob.id,
+            now,
+            items,
+          });
+
+          chunkCounts.publishedTargetCount += convergeResult.publishedTargetCount;
+          chunkCounts.publishedUsageCount += convergeResult.publishedUsageCount;
+          chunkCounts.candidateCount += convergeResult.candidateCount;
+          chunkCounts.projectionCount += convergeResult.projectionCount;
 
           return chunkCounts;
         });
