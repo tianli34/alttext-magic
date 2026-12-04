@@ -2,12 +2,19 @@
  * File: server/modules/scan/continuous/debounce.service.ts
  * Purpose: 封装 debounce key 的读/写/更新逻辑，用于合并窗口期内重复 webhook 事件。
  *
- * Key 格式: debounce:{shopId}:{topic}:{resourceId}
+ * Key 格式: debounce:{shopId}:{资源类型}:{resourceId}
  * Value: webhookEventId
  * TTL: 合并窗口期，默认 60 秒
+ *
+ * 资源类型（PRODUCT / COLLECTION）而非 topic 作为 key 维度，原因：
+ * Shopify 新建带图商品会先后发 products/create 与 products/update，
+ * 若按 topic 分 key 会生成两个 delayed job 抢同一 product jobId，
+ * 后到的 job 被 BullMQ 去重丢弃，对应 webhook 事件会永久停在 PENDING。
+ * 按资源类型合并后，窗口内所有同类事件收敛为一条，只扫描一次、事件状态收敛。
  */
 import type { Redis } from "ioredis";
 import { queueConnection } from "../../../queues/connection";
+import { resolveDebounceTarget, toCanonicalTopic } from "./debounce-topic";
 import { createLogger } from "../../../utils/logger";
 
 const logger = createLogger({ module: "debounce" });
@@ -29,12 +36,21 @@ export function resetDebounceRedis(): void {
   redisClient = queueConnection;
 }
 
+/**
+ * 生成 debounce key 的维度段。
+ * 已纳入增量扫描的 topic → 资源类型（PRODUCT / COLLECTION），让同资源的 create/update 共享窗口；
+ * 未覆盖的 topic 退回归一化 topic，保持 key 唯一性。
+ */
+function keyScope(topic: string): string {
+  return resolveDebounceTarget(topic) ?? toCanonicalTopic(topic);
+}
+
 export function key(
   shopId: string,
   topic: string,
   resourceId: string,
 ): string {
-  return `debounce:${shopId}:${topic}:${resourceId}`;
+  return `debounce:${shopId}:${keyScope(topic)}:${resourceId}`;
 }
 
 export interface TryAcquireResult {

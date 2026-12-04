@@ -95,13 +95,15 @@ export async function processWebhookEvent(webhookEventId: string): Promise<void>
 /**
  * 根据 topic 从注册表分发到对应业务处理器。
  * 业务模块不在此处 import，由 worker 启动时调用 registerWebhookTopicHandlers 绑定。
- * 后续按 topic 路由到具体业务:
- * - PRODUCTS_CREATE / PRODUCTS_UPDATE → continuous scan
- * - COLLECTIONS_CREATE / COLLECTIONS_UPDATE → continuous scan
- * - COLLECTIONS_DELETE → 集合删除收敛（暂未接入）
- * - APP_SCOPES_UPDATE → scope sync
- * - APP_UNINSTALLED → gdpr / cleanup
- * - CUSTOMERS_DATA_REQUEST / CUSTOMERS_REDACT / SHOP_REDACT → gdpr
+ *
+ * 注意：增量扫描（PRODUCTS_CREATE / PRODUCTS_UPDATE / COLLECTIONS_UPDATE）
+ * 在 receive 层就被 debounce 路由分流，不会进入本队列。
+ * 本队列当前已注册的处理器：
+ * - BULK_OPERATIONS_FINISH → bulk 结果解析
+ * - APP_SUBSCRIPTIONS_UPDATE → 订阅同步
+ * - PRODUCTS_DELETE → 商品删除空收敛
+ * 其余 topic（如 COLLECTIONS_CREATE / COLLECTIONS_DELETE / APP_SCOPES_UPDATE / GDPR 系列）
+ * 尚未接入处理器，会以 no_handler 记录 error 日志后结束，避免无意义重试。
  */
 async function dispatchByTopic(event: WebhookEvent, log: typeof logger): Promise<void> {
   const normalizedTopic = normalizeWebhookTopic(event.topic);
@@ -118,8 +120,14 @@ async function dispatchByTopic(event: WebhookEvent, log: typeof logger): Promise
   const handler = getWebhookTopicHandler(normalizedTopic);
 
   if (!handler) {
-    log.warn(
-      { webhookEventId: event.id, topic: event.topic },
+    log.error(
+      {
+        webhookEventId: event.id,
+        topic: event.topic,
+        normalizedTopic,
+        error_code: "WEBHOOK_NO_HANDLER",
+        error_message: `未注册 topic 处理器: ${normalizedTopic}`,
+      },
       "webhook.process.no-handler",
     );
     return;

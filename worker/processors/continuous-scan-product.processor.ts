@@ -75,7 +75,7 @@ export async function processContinuousScanProductJob(
     }
 
     // 4. Gate 3：scopeGate 校验产品更新 scope 是否开启
-    const scopeEnabled = await checkScopeForTopic(shopId, "products/update");
+    const scopeEnabled = await checkScopeForTopic(shopId, "PRODUCTS_UPDATE");
     if (!scopeEnabled) {
       logger.info(
         { shopId, latestWebhookEventId },

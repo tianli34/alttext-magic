@@ -3,7 +3,8 @@
  * Purpose: Webhook 事件的 debounce 路由逻辑 + 状态更新工具。
  * 所有 worker 通过本文件的 mark* 系列函数更新 webhook_event 状态，禁止直接写表。
  *
- * Debounce 路由（products/update、collections/update）：
+ * Debounce 路由（PRODUCTS_CREATE、PRODUCTS_UPDATE、COLLECTIONS_UPDATE）：
+ * - 归一化 topic（统一为大写下划线形态，见 debounce-topic.ts）
  * - 解析 shopId（由 shopDomain 查询）和 resourceId（从 payload 提取）
  * - 通过 Redis debounce key 合并窗口期内的重复事件
  * - 首次事件投递 delayed job（60s）到 continuous-scan 队列
@@ -16,25 +17,13 @@
 import prisma from "../../../db/prisma.server";
 import * as debounce from "./debounce.service";
 import { enqueueDebounceDelayedJob } from "../../../queues/continuous-scan.queue";
+import { toCanonicalTopic } from "./debounce-topic";
 import { createLogger } from "../../../utils/logger";
 
 const logger = createLogger({ module: "webhook-event" });
 
-/** 需要走 debounce 路由的 topic 集合 */
-const DEBOUNCE_TOPICS: ReadonlySet<string> = new Set([
-  "products/update",
-  "collections/update",
-]);
-
 /** Debounce 合并窗口（秒） */
 const DEBOUNCE_WINDOW_SEC = 60;
-
-/**
- * 判断 topic 是否需要走 debounce 路由。
- */
-export function isDebounceTopic(topic: string): boolean {
-  return DEBOUNCE_TOPICS.has(topic);
-}
 
 /**
  * 从 webhook payload 中提取 resourceId（Shopify GID）。
@@ -163,7 +152,10 @@ export async function routeDebounceWebhook(params: {
   webhookEventId: string;
   payload: unknown;
 }): Promise<void> {
-  const { shopDomain, topic, webhookEventId, payload } = params;
+  const { shopDomain, webhookEventId, payload } = params;
+  // 统一为归一化形态（大写下划线）：debounce key、delayed job payload 全链路一致，
+  // 避免 Shopify 返回的 PRODUCTS_UPDATE 与常量 products/update 形态不一致导致 key 分裂。
+  const topic = toCanonicalTopic(params.topic);
 
   // 1. 提取 resourceId
   const resourceId = extractResourceId(payload);

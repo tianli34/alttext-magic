@@ -114,13 +114,20 @@ async function run(): Promise<void> {
     const k = key(shopId, topic, resourceId);
     assert.equal(
       k,
-      `debounce:${shopId}:${topic}:${resourceId}`,
-      "key 格式应为 debounce:{shopId}:{topic}:{resourceId}",
+      `debounce:${shopId}:PRODUCT:${resourceId}`,
+      "key 维度应为资源类型（PRODUCT），而非 topic",
     );
     assert.ok(k.startsWith("debounce:"), "key 应以 debounce: 开头");
     assert.ok(k.includes(shopId), "key 应包含 shopId");
-    assert.ok(k.includes(topic), "key 应包含 topic");
+    assert.ok(k.includes("PRODUCT"), "key 应包含资源类型");
     assert.ok(k.includes(resourceId), "key 应包含 resourceId");
+    // 形态与 topic 无关性：同一资源的 create / update 必须命中同一个 key，
+    // 否则会生成两个 delayed job 抢同一 product jobId，导致事件悬挂 PENDING。
+    assert.equal(
+      key(shopId, "products/create", resourceId),
+      key(shopId, "PRODUCTS_UPDATE", resourceId),
+      "同资源的 create 与 update 应命中同一 debounce key",
+    );
   }
 
   /* ================================================================ */

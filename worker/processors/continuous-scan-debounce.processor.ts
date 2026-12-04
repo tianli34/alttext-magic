@@ -5,6 +5,7 @@
  *          按 topic 分发到 product / collection 增量扫描 job。
  */
 import { consume } from "../../server/modules/scan/continuous/debounce.service";
+import { resolveDebounceTarget } from "../../server/modules/scan/continuous/debounce-topic";
 import {
   enqueueProductScan,
   enqueueCollectionScan,
@@ -19,7 +20,7 @@ const logger = createLogger({ module: "continuous-scan-debounce-processor" });
  *
  * 1. consume() 读取并删除 debounce key（拿到最终 webhookEventId）
  * 2. 若 key 已不存在（异常情况）：直接结束
- * 3. 按 topic 投递 continuous_scan_product 或 continuous_scan_collection
+ * 3. 按归一化 topic 解析目标资源类型，投递 continuous_scan_product 或 continuous_scan_collection
  */
 export async function processContinuousScanDebounceJob(
   data: ContinuousScanDebouncePayload,
@@ -39,8 +40,12 @@ export async function processContinuousScanDebounceJob(
       return;
     }
 
-    switch (topic) {
-      case "products/update":
+    // topic 形态由 resolveDebounceTarget 内部归一化，
+    // 兼容 Shopify 的 PRODUCTS_UPDATE 与历史 payload 中的 products/update。
+    const target = resolveDebounceTarget(topic);
+
+    switch (target) {
+      case "PRODUCT":
         await enqueueProductScan({
           shopId,
           productId: resourceId,
@@ -48,7 +53,7 @@ export async function processContinuousScanDebounceJob(
         });
         break;
 
-      case "collections/update":
+      case "COLLECTION":
         await enqueueCollectionScan({
           shopId,
           collectionId: resourceId,

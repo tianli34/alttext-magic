@@ -4,9 +4,9 @@
  *          检查店铺的 scan_scope_flags 是否包含指定 topic 对应的资源类型，
  *          scope 关闭时返回 false → 调用方标记 webhook_event SKIPPED_SCOPE。
  *
- * Topic → ResourceType 映射：
- *   products/update    → PRODUCT_MEDIA
- *   collections/update → COLLECTION_IMAGE
+ * Topic → ResourceType 映射（topic 先归一化为大写下划线形态再查表）：
+ *   PRODUCTS_UPDATE    → PRODUCT_MEDIA
+ *   COLLECTIONS_UPDATE → COLLECTION_IMAGE
  *
  * 使用方式（在 worker processor 中）：
  * ```ts
@@ -20,6 +20,7 @@
  */
 
 import prisma from "../../db/prisma.server";
+import { toCanonicalTopic } from "../../modules/scan/continuous/debounce-topic";
 
 /* ------------------------------------------------------------------ */
 /*  常量                                                               */
@@ -27,11 +28,11 @@ import prisma from "../../db/prisma.server";
 
 /**
  * Topic → ResourceType 映射。
- * 每个 topic 对应 scan_scope_flags 中的一个 key。
+ * 每个 topic（归一化形态）对应 scan_scope_flags 中的一个 key。
  */
 const TOPIC_TO_RESOURCE_TYPE: Record<string, string> = {
-  "products/update": "PRODUCT_MEDIA",
-  "collections/update": "COLLECTION_IMAGE",
+  PRODUCTS_UPDATE: "PRODUCT_MEDIA",
+  COLLECTIONS_UPDATE: "COLLECTION_IMAGE",
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -46,7 +47,7 @@ export type CheckScopeForTopicFn = (
 
 /** 当前注入的 checkScopeForTopic 实现 */
 let _checkScopeForTopic: CheckScopeForTopicFn = async (shopId, topic) => {
-  const resourceType = TOPIC_TO_RESOURCE_TYPE[topic];
+  const resourceType = TOPIC_TO_RESOURCE_TYPE[toCanonicalTopic(topic)];
   if (!resourceType) {
     return true;
   }
@@ -76,7 +77,7 @@ export function setCheckScopeForTopicFn(fn: CheckScopeForTopicFn): void {
  */
 export function resetScopeGateDeps(): void {
   _checkScopeForTopic = async (shopId, topic) => {
-    const resourceType = TOPIC_TO_RESOURCE_TYPE[topic];
+    const resourceType = TOPIC_TO_RESOURCE_TYPE[toCanonicalTopic(topic)];
     if (!resourceType) {
       return true;
     }

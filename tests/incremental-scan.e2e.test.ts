@@ -143,7 +143,7 @@ async function main(): Promise<void> {
   const dk = debounceKey(shopId, "products/update", productId);
   const redisVal = await (queueConnection as never as { get: (k: string) => Promise<string | null> }).get(dk);
   check(redisVal === r1.eventId, "Redis debounce key 指向事件#1");
-  const delayJobId = `debounce_${safe(shopId)}_products_update_${safe(productId)}`;
+  const delayJobId = `debounce_${safe(shopId)}_PRODUCTS_UPDATE_${safe(productId)}`;
   const dj = await queue.getJob(delayJobId);
   check(dj !== null, "delayed debounce job 已入队");
   check((await prisma.webhookEvent.findUnique({ where: { id: r1.eventId }, select: { status: true } }))?.status === "PENDING", "事件#1 状态 PENDING");

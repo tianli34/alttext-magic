@@ -8,10 +8,8 @@ import { createWebhookEventIfAbsent } from "./webhook.repository";
 import { enqueueWebhookEvent } from "./webhook.queue";
 import { createLogger } from "../../utils/logger";
 import type { ReceiveWebhookEnvelope, WebhookReceipt } from "./webhook.types";
-import {
-  isDebounceTopic,
-  routeDebounceWebhook,
-} from "../scan/continuous/webhook-event.service";
+import { isDebounceTopic } from "../scan/continuous/debounce-topic";
+import { routeDebounceWebhook } from "../scan/continuous/webhook-event.service";
 
 const logger = createLogger({ module: "webhook-receive" });
 
@@ -21,7 +19,7 @@ const logger = createLogger({ module: "webhook-receive" });
  * 流程:
  * 1. createWebhookEventIfAbsent — 原子去重写入 DB
  * 2. 仅当 isNew=true 时按 topic 路由：
- *    - products/update、collections/update → debounce 路由（合并窗口 + delayed job）
+ *    - PRODUCTS_CREATE / PRODUCTS_UPDATE / COLLECTIONS_UPDATE → debounce 路由（合并窗口 + delayed job）
  *    - 其他 topic → 通用 webhook 队列
  * 3. 返回 WebhookReceipt 供 handler 记录日志
  */
@@ -32,7 +30,7 @@ export async function receiveWebhook(
 
   if (receipt.isNew) {
     if (isDebounceTopic(envelope.topic)) {
-      // products/update、collections/update → debounce 防抖路由
+      // 增量扫描关注的 topic → debounce 防抖路由（topic 形态由 debounce-topic 统一归一化）
       await routeDebounceWebhook({
         shopDomain: envelope.shop,
         topic: envelope.topic,
