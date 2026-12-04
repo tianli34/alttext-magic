@@ -17,7 +17,6 @@
  *     candidateCount / projectionCount）。
  */
 import {
-  AltCandidateMissingReason,
   AltCandidateStatus,
   AltPlane,
   ImageUsageType,
@@ -25,13 +24,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import type { ConvergeMediaImage, ConvergeProductResult } from "./productConvergence";
-import {
-  computeNextCandidateState,
-  shouldDeactivateMarkOnAltFilled,
-} from "./catalog/publish.service";
-import { createLogger } from "../../utils/logger";
-
-const logger = createLogger({ module: "product-convergence-batch" });
+import { recomputeCandidatesAndProjectionsBatch } from "./candidateProjectionBatch";
 
 const DEFAULT_LOCALE = "default";
 
@@ -67,21 +60,6 @@ interface BatchTargetSummary {
     status: AltCandidateStatus;
     draft: { expiresAt: Date } | null;
   } | null;
-}
-
-/** 待写入的投影项（upsert 语义） */
-interface ProjectionUpsertRow {
-  altCandidateId: string;
-  altTargetId: string;
-  groupType: "PRODUCT_MEDIA" | "FILES";
-  primaryUsageType: "PRODUCT" | "SELF";
-  primaryUsageId: string;
-  primaryTitle: string | null;
-  primaryHandle: string | null;
-  primaryPositionIndex: number | null;
-  additionalUsageCount: number;
-  usageCountPresent: number;
-  impactScopeSummary: Prisma.InputJsonValue;
 }
 
 /**
@@ -434,178 +412,15 @@ export async function convergeProductsBatch(
     },
   })) as BatchTargetSummary[];
 
-  // ── 15. 批量取消装饰标记（原实现逐 target 调用，此处合并为一条 updateMany） ──
-  const markToDeactivate = impactedTargets
-    .filter((target) => shouldDeactivateMarkOnAltFilled(target))
-    .map((target) => target.id);
-
-  if (markToDeactivate.length > 0) {
-    await tx.decorativeMark.updateMany({
-      where: { shopId, altTargetId: { in: markToDeactivate }, isActive: true },
-      data: { isActive: false, unmarkedAt: now },
-    });
-    logger.info(
-      { shopId, count: markToDeactivate.length, altTargetIds: markToDeactivate },
-      "publish.decorative-mark-auto-deactivated",
-    );
-  }
-
-  // ── 16. 批量写入 candidate ──
-  const candidateStateByTargetId = new Map<
-    string,
-    { status: AltCandidateStatus; missingReason: AltCandidateMissingReason | null }
-  >();
-  for (const target of impactedTargets) {
-    candidateStateByTargetId.set(
-      target.id,
-      computeNextCandidateState({
-        target: {
-          id: target.id,
-          altPlane: target.altPlane,
-          writeTargetId: target.writeTargetId,
-          displayTitle: target.displayTitle,
-          displayHandle: target.displayHandle,
-          currentAltEmpty: target.currentAltEmpty,
-          presentStatus: target.presentStatus,
-          decorativeMark: target.decorativeMark,
-          altCandidate: target.altCandidate,
-        },
-        now,
-      }),
-    );
-  }
-
-  const candidatesToCreate = impactedTargets
-    .filter((target) => !target.altCandidate)
-    .map((target) => {
-      const state = candidateStateByTargetId.get(target.id);
-      return {
-        shopId,
-        altTargetId: target.id,
-        status: state?.status ?? AltCandidateStatus.INITIAL,
-        missingReason: state?.missingReason ?? null,
-        riskFlags: [] as Prisma.InputJsonValue,
-        firstSeenAt: now,
-        lastSeenAt: now,
-        lastSeenScanJobId: scanJobId,
-      };
-    });
-
-  if (candidatesToCreate.length > 0) {
-    await tx.altCandidate.createMany({ data: candidatesToCreate, skipDuplicates: true });
-  }
-
-  const candidateUpdates = impactedTargets
-    .filter((target) => target.altCandidate)
-    .map((target) => {
-      const state = candidateStateByTargetId.get(target.id);
-      return {
-        id: target.altCandidate?.id as string,
-        status: state?.status ?? AltCandidateStatus.INITIAL,
-        missingReason: state?.missingReason ?? null,
-      };
-    });
-
-  await updateAltCandidateRows(tx, candidateUpdates, scanJobId, now);
-
-  // 回读 candidate id（新建的未带回主键）
-  const candidateRows = await tx.altCandidate.findMany({
-    where: { altTargetId: { in: impactedTargetIdList } },
-    select: { id: true, altTargetId: true },
+  // ── 15. candidate / 投影重建：与 publish 的 impacted_targets 段共用批量实现 ──
+  const batchResult = await recomputeCandidatesAndProjectionsBatch(tx, {
+    shopId,
+    scanJobId,
+    now,
+    targets: impactedTargets,
   });
-  const candidateIdByTargetId = new Map<string, string>(
-    candidateRows.map((row) => [row.altTargetId, row.id]),
-  );
-  result.candidateCount = candidateIdByTargetId.size;
-
-  // ── 17. 读取 present usages 并重建投影 ──
-  const presentUsages = await tx.imageUsage.findMany({
-    where: {
-      altTargetId: { in: impactedTargetIdList },
-      presentStatus: PresentStatus.PRESENT,
-    },
-    select: {
-      altTargetId: true,
-      usageType: true,
-      usageId: true,
-      title: true,
-      handle: true,
-      positionIndex: true,
-    },
-    orderBy: [{ usageType: "asc" }, { positionIndex: "asc" }, { usageId: "asc" }],
-  });
-
-  const usagesByTargetId = new Map<string, typeof presentUsages>();
-  for (const usage of presentUsages) {
-    const list = usagesByTargetId.get(usage.altTargetId) ?? [];
-    list.push(usage);
-    usagesByTargetId.set(usage.altTargetId, list);
-  }
-
-  const projectionUpserts: ProjectionUpsertRow[] = [];
-  /** groupType -> 需要删除的 altCandidateId */
-  const projectionDeletes = new Map<string, Set<string>>();
-
-  for (const target of impactedTargets) {
-    const altCandidateId = candidateIdByTargetId.get(target.id);
-    if (!altCandidateId) {
-      continue;
-    }
-
-    const usages = usagesByTargetId.get(target.id) ?? [];
-    const productUsages = usages
-      .filter((usage) => usage.usageType === ImageUsageType.PRODUCT)
-      .sort(compareProductUsage);
-    const productCount = productUsages.length;
-
-    if (productCount > 0) {
-      const primary = productUsages[0];
-      projectionUpserts.push({
-        altCandidateId,
-        altTargetId: target.id,
-        groupType: "PRODUCT_MEDIA",
-        primaryUsageType: "PRODUCT",
-        primaryUsageId: primary.usageId,
-        primaryTitle: primary.title ?? target.displayTitle,
-        primaryHandle: primary.handle ?? target.displayHandle,
-        primaryPositionIndex: primary.positionIndex ?? null,
-        additionalUsageCount: productCount - 1,
-        usageCountPresent: productCount,
-        impactScopeSummary: { productUsageCountPresent: productCount },
-      });
-      // 有商品引用时，FILES 投影无意义
-      addProjectionDelete(projectionDeletes, "FILES", altCandidateId);
-      continue;
-    }
-
-    addProjectionDelete(projectionDeletes, "PRODUCT_MEDIA", altCandidateId);
-    if (target.presentStatus === PresentStatus.PRESENT) {
-      projectionUpserts.push({
-        altCandidateId,
-        altTargetId: target.id,
-        groupType: "FILES",
-        primaryUsageType: "SELF",
-        primaryUsageId: target.writeTargetId,
-        primaryTitle: target.displayTitle,
-        primaryHandle: target.displayHandle,
-        primaryPositionIndex: null,
-        additionalUsageCount: 0,
-        usageCountPresent: 0,
-        impactScopeSummary: {},
-      });
-    } else {
-      addProjectionDelete(projectionDeletes, "FILES", altCandidateId);
-    }
-  }
-
-  // 同一 (altCandidateId, groupType) 若既 upsert 又 delete，以 upsert 为准
-  for (const row of projectionUpserts) {
-    projectionDeletes.get(row.groupType)?.delete(row.altCandidateId);
-  }
-
-  await upsertProjections(tx, shopId, projectionUpserts, scanJobId, now);
-  await deleteProjections(tx, shopId, projectionDeletes);
-  result.projectionCount = projectionUpserts.length;
+  result.candidateCount = batchResult.candidateCount;
+  result.projectionCount = batchResult.projectionCount;
 
   return result;
 }
@@ -616,36 +431,6 @@ export async function convergeProductsBatch(
 
 function usageKey(altTargetId: string, usageId: string): string {
   return `${altTargetId}::${usageId}`;
-}
-
-function addProjectionDelete(
-  bucket: Map<string, Set<string>>,
-  groupType: string,
-  altCandidateId: string,
-): void {
-  const set = bucket.get(groupType) ?? new Set<string>();
-  set.add(altCandidateId);
-  bucket.set(groupType, set);
-}
-
-/** 与 publish.service 的 compareProductUsage 保持一致 */
-function compareProductUsage(
-  left: { positionIndex: number | null; usageId: string },
-  right: { positionIndex: number | null; usageId: string },
-): number {
-  if (left.positionIndex === null && right.positionIndex === null) {
-    return left.usageId.localeCompare(right.usageId);
-  }
-  if (left.positionIndex === null) {
-    return 1;
-  }
-  if (right.positionIndex === null) {
-    return -1;
-  }
-  if (left.positionIndex !== right.positionIndex) {
-    return left.positionIndex - right.positionIndex;
-  }
-  return left.usageId.localeCompare(right.usageId);
 }
 
 /** 批量更新已存在的 alt_target（原 upsert 的 update 分支字段集） */
@@ -717,138 +502,4 @@ async function updateImageUsageRows(
     FROM (VALUES ${Prisma.join(values)}) AS v(id, title, handle, position_index)
     WHERE u."id" = v.id
   `;
-}
-
-/** 批量更新已存在的 alt_candidate */
-async function updateAltCandidateRows(
-  tx: Prisma.TransactionClient,
-  rows: Array<{
-    id: string;
-    status: AltCandidateStatus;
-    missingReason: AltCandidateMissingReason | null;
-  }>,
-  scanJobId: string,
-  now: Date,
-): Promise<void> {
-  if (rows.length === 0) {
-    return;
-  }
-
-  const values = rows.map(
-    (row) =>
-      Prisma.sql`(${row.id}::text, ${row.status}::text, ${row.missingReason}::text)`,
-  );
-
-  await tx.$executeRaw`
-    UPDATE "alt_candidate" AS c
-    SET "status" = v.status::"AltCandidateStatus",
-        "missing_reason" = v.missing_reason::"AltCandidateMissingReason",
-        "last_seen_at" = ${now}::timestamptz,
-        "last_seen_scan_job_id" = ${scanJobId}::text,
-        "updated_at" = ${now}::timestamptz
-    FROM (VALUES ${Prisma.join(values)}) AS v(id, status, missing_reason)
-    WHERE c."id" = v.id
-  `;
-}
-
-/** 批量 upsert 投影：先查已有，再 createMany 新增，最后批量 UPDATE 已有 */
-async function upsertProjections(
-  tx: Prisma.TransactionClient,
-  shopId: string,
-  rows: ProjectionUpsertRow[],
-  scanJobId: string,
-  now: Date,
-): Promise<void> {
-  if (rows.length === 0) {
-    return;
-  }
-
-  const existing = await tx.candidateGroupProjection.findMany({
-    where: {
-      shopId,
-      altCandidateId: { in: [...new Set(rows.map((row) => row.altCandidateId))] },
-      groupType: { in: [...new Set(rows.map((row) => row.groupType))] },
-    },
-    select: { id: true, altCandidateId: true, groupType: true },
-  });
-  const idByKey = new Map<string, string>(
-    existing.map((row) => [`${row.altCandidateId}::${row.groupType}`, row.id]),
-  );
-
-  const toCreate = rows.filter(
-    (row) => !idByKey.has(`${row.altCandidateId}::${row.groupType}`),
-  );
-  if (toCreate.length > 0) {
-    await tx.candidateGroupProjection.createMany({
-      data: toCreate.map((row) => ({
-        shopId,
-        groupType: row.groupType,
-        altCandidateId: row.altCandidateId,
-        altTargetId: row.altTargetId,
-        primaryUsageType: row.primaryUsageType,
-        primaryUsageId: row.primaryUsageId,
-        primaryTitle: row.primaryTitle,
-        primaryHandle: row.primaryHandle,
-        primaryPositionIndex: row.primaryPositionIndex,
-        additionalUsageCount: row.additionalUsageCount,
-        usageCountPresent: row.usageCountPresent,
-        impactScopeSummary: row.impactScopeSummary,
-        lastPublishedScanJobId: scanJobId,
-      })),
-      skipDuplicates: true,
-    });
-  }
-
-  const toUpdate = rows
-    .map((row) => ({
-      id: idByKey.get(`${row.altCandidateId}::${row.groupType}`),
-      ...row,
-    }))
-    .filter((row): row is typeof row & { id: string } => typeof row.id === "string");
-
-  if (toUpdate.length === 0) {
-    return;
-  }
-
-  const values = toUpdate.map(
-    (row) =>
-      Prisma.sql`(${row.id}::text, ${row.altTargetId}::text, ${row.primaryUsageType}::text, ${row.primaryUsageId}::text, ${row.primaryTitle}::text, ${row.primaryHandle}::text, ${row.primaryPositionIndex}::integer, ${row.additionalUsageCount}::integer, ${row.usageCountPresent}::integer, ${JSON.stringify(row.impactScopeSummary)}::jsonb)`,
-  );
-
-  await tx.$executeRaw`
-    UPDATE "candidate_group_projection" AS p
-    SET "alt_target_id" = v.alt_target_id,
-        "primary_usage_type" = v.primary_usage_type::"CandidateGroupPrimaryUsageType",
-        "primary_usage_id" = v.primary_usage_id,
-        "primary_title" = v.primary_title,
-        "primary_handle" = v.primary_handle,
-        "primary_position_index" = v.primary_position_index,
-        "additional_usage_count" = v.additional_usage_count,
-        "usage_count_present" = v.usage_count_present,
-        "impact_scope_summary" = v.impact_scope_summary,
-        "last_published_scan_job_id" = ${scanJobId}::text,
-        "updated_at" = ${now}::timestamptz
-    FROM (VALUES ${Prisma.join(values)}) AS v(id, alt_target_id, primary_usage_type, primary_usage_id, primary_title, primary_handle, primary_position_index, additional_usage_count, usage_count_present, impact_scope_summary)
-    WHERE p."id" = v.id
-  `;
-}
-
-/** 批量删除投影：按 groupType 各一条 deleteMany */
-async function deleteProjections(
-  tx: Prisma.TransactionClient,
-  shopId: string,
-  deletes: Map<string, Set<string>>,
-): Promise<void> {
-  for (const [groupType, candidateIds] of deletes) {
-    if (candidateIds.size === 0) {
-      continue;
-    }
-    await tx.candidateGroupProjection.deleteMany({
-      where: {
-        shopId,
-        groupType: groupType as never,
-        altCandidateId: { in: [...candidateIds] },
-      },
-    });
-  }
 }

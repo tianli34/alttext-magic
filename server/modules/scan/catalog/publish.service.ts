@@ -26,7 +26,9 @@ import {
 import { recordMetric } from "../../../../shared/logger/metrics";
 import { convergeProduct } from "../productConvergence";
 import { convergeProductsBatch } from "../productConvergenceBatch";
-import { convergeCollection } from "../collectionConvergence";
+import { recomputeCandidatesAndProjectionsBatch } from "../candidateProjectionBatch";
+import { upsertAltTargetsBatch } from "../altTargetBatch";
+import { convergeCollectionsBatch } from "../collectionConvergenceBatch";
 
 const logger = createLogger({ module: "publish-service" });
 
@@ -107,18 +109,20 @@ function estimateProductConvergeRoundTrips(mediaCount: number): number {
   return mediaCount * 5 + 11;
 }
 
-/** 单个 Collection 收敛的往返次数估算(元数据补全 + 目标 upsert + candidate/投影) */
-const COLLECTION_CONVERGE_ROUND_TRIPS = 12;
+/**
+ * candidate/投影重建的切块上限（按 target 条数）。
+ * 批量实现下单块往返次数与条数无关，300 条约 10 次往返，远低于单块事务预算。
+ */
+const PUBLISH_IMPACTED_TARGET_BATCH_SIZE = 300;
 
-/** 单个受影响 Target 的 candidate/投影重建往返次数估算 */
-const IMPACTED_TARGET_ROUND_TRIPS = 10;
+/** FILES 目标整批 upsert 的切块上限（按目标条数） */
+const PUBLISH_FILE_TARGET_BATCH_SIZE = 300;
+
+/** Collection 整批收敛的切块上限（按系列条数） */
+const PUBLISH_COLLECTION_BATCH_SIZE = 200;
 
 /** 单人 sweep 的 updateMany 单次 IN 列表上限, 避免超长 SQL */
 const ABSENT_SWEEP_CHUNK_SIZE = 500;
-const FILE_ALT_RESOURCE_TYPES = new Set<ScanResourceType>([
-  "PRODUCT_MEDIA",
-  "FILES",
-]);
 const SUCCESSFUL_STATUSES = new Set<ScanJobStatus>([
   "SUCCESS",
   "PARTIAL_SUCCESS",
@@ -129,15 +133,6 @@ const ALL_SCAN_RESOURCE_TYPES: ScanResourceType[] = [
   "COLLECTION_IMAGE",
   "ARTICLE_IMAGE",
 ];
-
-interface PublishScanJobRow {
-  id: string;
-  shopId: string;
-  status: ScanJobStatus;
-  publishStatus: "PENDING" | "PUBLISHED" | "NOT_PUBLISHED";
-  scopeFlags: Prisma.JsonValue;
-  successfulResourceTypes: Prisma.JsonValue;
-}
 
 interface ResultTargetRow {
   shopId: string;
@@ -498,21 +493,26 @@ export async function publishScanResult(
     );
 
     await runBatchesWithTimeoutSplit(
-      chunkByWeight(fileTargetsToPublish, PUBLISH_QUERY_BUDGET, () => 2),
+      chunkArray(fileTargetsToPublish, PUBLISH_FILE_TARGET_BATCH_SIZE),
       async (targetBatch) => {
-        const impactedIds = await withLongTransaction(async (tx) => {
-          const ids: string[] = [];
-          for (const target of targetBatch) {
-            const publishedTarget = await upsertPublishedTarget(tx, {
-              ...target,
-              lastPublishedScanJobId: scanJob.id,
-              lastSeenAt: now,
+        const impactedIds = await withLongTransaction(async (tx) =>
+          upsertAltTargetsBatch(tx, {
+            shopId: scanJob.shopId,
+            scanJobId: scanJob.id,
+            now,
+            rows: targetBatch.map((target) => ({
+              altPlane: target.altPlane,
+              writeTargetId: target.writeTargetId,
+              locale: target.locale,
+              displayTitle: target.displayTitle,
+              displayHandle: target.displayHandle,
+              previewUrl: target.previewUrl,
+              currentAltText: target.currentAltText,
+              currentAltEmpty: target.currentAltEmpty,
               presentStatus: "PRESENT",
-            });
-            ids.push(publishedTarget.id);
-          }
-          return ids;
-        });
+            })),
+          }),
+        );
 
         impactedIds.forEach((targetId) => impactedTargetIds.add(targetId));
         counts.publishedTargetCount += impactedIds.length;
@@ -537,32 +537,25 @@ export async function publishScanResult(
       collectionTargets.map((t) => t.writeTargetId),
     );
 
-    // 3b. 对本次扫描到的每个 Collection 执行 upsert 收敛（分块提交）
+    // 3b. 对本次扫描到的每个 Collection 执行 upsert 收敛（整批批量写入）
     await runBatchesWithTimeoutSplit(
-      chunkByWeight(
-        collectionTargets,
-        PUBLISH_QUERY_BUDGET,
-        () => COLLECTION_CONVERGE_ROUND_TRIPS,
-      ),
+      chunkArray(collectionTargets, PUBLISH_COLLECTION_BATCH_SIZE),
       async (targetBatch) => {
         const upsertedCount = await withLongTransaction(async (tx) => {
-          let upserted = 0;
-          for (const target of targetBatch) {
-            const convergeResult = await convergeCollection(tx, {
-              shopId: scanJob.shopId,
+          const batchResult = await convergeCollectionsBatch(tx, {
+            shopId: scanJob.shopId,
+            scanJobId: scanJob.id,
+            now,
+            items: targetBatch.map((target) => ({
               collectionId: target.writeTargetId,
               image: target.previewUrl
                 ? { url: target.previewUrl, alt: target.currentAltText }
                 : null,
               collectionTitle: target.displayTitle,
               collectionHandle: target.displayHandle,
-              scanJobId: scanJob.id,
-            });
-            if (convergeResult.upserted) {
-              upserted += 1;
-            }
-          }
-          return upserted;
+            })),
+          });
+          return batchResult.upsertedCount;
         });
         counts.publishedTargetCount += upsertedCount;
       },
@@ -592,23 +585,20 @@ export async function publishScanResult(
 
     // 系列已不存在于最新扫描结果，执行 sweep (陈旧记录清理)
     await runBatchesWithTimeoutSplit(
-      chunkByWeight(
-        absentCollections,
-        PUBLISH_QUERY_BUDGET,
-        () => COLLECTION_CONVERGE_ROUND_TRIPS,
-      ),
+      chunkArray(absentCollections, PUBLISH_COLLECTION_BATCH_SIZE),
       async (collectionBatch) => {
         await withLongTransaction(async (tx) => {
-          for (const existing of collectionBatch) {
-            await convergeCollection(tx, {
-              shopId: scanJob.shopId,
+          await convergeCollectionsBatch(tx, {
+            shopId: scanJob.shopId,
+            scanJobId: scanJob.id,
+            now,
+            items: collectionBatch.map((existing) => ({
               collectionId: existing.writeTargetId,
               image: null,
               collectionTitle: existing.displayTitle,
               collectionHandle: existing.displayHandle,
-              scanJobId: scanJob.id,
-            });
-          }
+            })),
+          });
         });
       },
       {
@@ -669,12 +659,9 @@ export async function publishScanResult(
 
   // 5. 对 ARTICLE_IMAGE 和 FILES 类型的受影响 targets 进行 candidate/projection 更新计算
   //    注：PRODUCT_MEDIA 由 convergeProduct 内聚管理，COLLECTION_IMAGE 由 convergeCollection 内聚管理
+  //    candidate/投影重建已批量化，单块往返次数固定，因此按条数切块而非按估算往返。
   await runBatchesWithTimeoutSplit(
-    chunkByWeight(
-      [...impactedTargetIds],
-      PUBLISH_QUERY_BUDGET,
-      () => IMPACTED_TARGET_ROUND_TRIPS,
-    ),
+    chunkArray([...impactedTargetIds], PUBLISH_IMPACTED_TARGET_BATCH_SIZE),
     async (idBatch) => {
       const partial = await withLongTransaction((tx) =>
         recomputeCandidateAndProjectionChunk(tx, {
@@ -857,50 +844,6 @@ async function upsertPublishedTarget(
   });
 }
 
-async function recomputeFileAltPresentStatus(
-  tx: Prisma.TransactionClient,
-  input: {
-    scanJobId: string;
-    targetIds: string[];
-  },
-): Promise<void> {
-  if (input.targetIds.length === 0) {
-    return;
-  }
-
-  const usages = await tx.imageUsage.findMany({
-    where: {
-      altTargetId: { in: input.targetIds },
-      usageType: "PRODUCT",
-    },
-    select: {
-      altTargetId: true,
-      presentStatus: true,
-    },
-  });
-
-  const hasPresentByTargetId = new Map<string, boolean>();
-  for (const usage of usages) {
-    if (usage.presentStatus === "PRESENT") {
-      hasPresentByTargetId.set(usage.altTargetId, true);
-    } else if (!hasPresentByTargetId.has(usage.altTargetId)) {
-      hasPresentByTargetId.set(usage.altTargetId, false);
-    }
-  }
-
-  for (const targetId of input.targetIds) {
-    await tx.altTarget.update({
-      where: { id: targetId },
-      data: {
-        presentStatus: resolveFileAltPresentStatus(
-          hasPresentByTargetId.get(targetId) ? ["PRESENT"] : ["NOT_FOUND"],
-        ),
-        lastPublishedScanJobId: input.scanJobId,
-      },
-    });
-  }
-}
-
 /**
  * 单块目标写入：按唯一键 upsert 该 plane 的目标并标记 PRESENT。
  * currentKeys 由调用方跨块累积，供后续 sweep 判定"本次扫描未出现"的目标。
@@ -985,80 +928,16 @@ async function recomputeCandidateAndProjectionChunk(
     },
   });
 
-  const candidateByTargetId = new Map<string, string>();
-
-  for (const target of impactedTargets) {
-    // 若 alt 已非空而装饰标记仍激活,先同事务内自动取消标记,恢复互斥不变式
-    await deactivateMarkIfAltFilled(tx, {
-      shopId: input.shopId,
-      target,
-      now: input.now,
-    });
-
-    const nextCandidate = computeNextCandidateState({
-      target,
-      now: input.now,
-    });
-    const candidate = await tx.altCandidate.upsert({
-      where: {
-        altTargetId: target.id,
-      },
-      create: {
-        shopId: input.shopId,
-        altTargetId: target.id,
-        status: nextCandidate.status,
-        missingReason: nextCandidate.missingReason,
-        riskFlags: [],
-        firstSeenAt: input.now,
-        lastSeenAt: input.now,
-        lastSeenScanJobId: input.scanJobId,
-      },
-      update: {
-        status: nextCandidate.status,
-        missingReason: nextCandidate.missingReason,
-        lastSeenAt: input.now,
-        lastSeenScanJobId: input.scanJobId,
-      },
-      select: {
-        id: true,
-      },
-    });
-    candidateByTargetId.set(target.id, candidate.id);
-    chunkCounts.candidateCount += 1;
-  }
-
-  const presentUsages = await tx.imageUsage.findMany({
-    where: {
-      altTargetId: { in: input.targetIds },
-      presentStatus: "PRESENT",
-    },
-    select: {
-      altTargetId: true,
-      usageType: true,
-      usageId: true,
-      title: true,
-      handle: true,
-      positionIndex: true,
-    },
-    orderBy: [{ usageType: "asc" }, { positionIndex: "asc" }, { usageId: "asc" }],
+  // candidate / 投影重建整体批量化：往返次数固定，与 target 数无关
+  const batchResult = await recomputeCandidatesAndProjectionsBatch(tx, {
+    shopId: input.shopId,
+    scanJobId: input.scanJobId,
+    now: input.now,
+    targets: impactedTargets,
   });
 
-  const usagesByTargetId = groupPresentUsagesByTargetId(presentUsages);
-
-  for (const target of impactedTargets) {
-    const altCandidateId = candidateByTargetId.get(target.id);
-    if (!altCandidateId) {
-      continue;
-    }
-
-    chunkCounts.projectionCount += await rebuildTargetProjections(tx, {
-      shopId: input.shopId,
-      scanJobId: input.scanJobId,
-      target,
-      altCandidateId,
-      presentUsages: usagesByTargetId.get(target.id) ?? [],
-    });
-  }
+  chunkCounts.candidateCount += batchResult.candidateCount;
+  chunkCounts.projectionCount += batchResult.projectionCount;
 
   return chunkCounts;
 }
@@ -1239,47 +1118,6 @@ export function resolveFileAltPresentStatus(
   presentStatuses: PresentStatus[],
 ): PresentStatus {
   return presentStatuses.includes("PRESENT") ? "PRESENT" : "NOT_FOUND";
-}
-
-function groupPresentUsagesByTargetId(
-  usages: Array<{
-    altTargetId: string;
-    usageType: ImageUsageType;
-    usageId: string;
-    title: string | null;
-    handle: string | null;
-    positionIndex: number | null;
-  }>,
-) {
-  const result = new Map<
-    string,
-    Array<{
-      usageType: ImageUsageType;
-      usageId: string;
-      title: string | null;
-      handle: string | null;
-      positionIndex: number | null;
-    }>
-  >();
-
-  for (const usage of usages) {
-    const bucket = result.get(usage.altTargetId);
-    const entry = {
-      usageType: usage.usageType,
-      usageId: usage.usageId,
-      title: usage.title,
-      handle: usage.handle,
-      positionIndex: usage.positionIndex,
-    };
-
-    if (bucket) {
-      bucket.push(entry);
-    } else {
-      result.set(usage.altTargetId, [entry]);
-    }
-  }
-
-  return result;
 }
 
 export async function rebuildTargetProjections(
