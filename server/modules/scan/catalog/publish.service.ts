@@ -121,6 +121,9 @@ const PUBLISH_FILE_TARGET_BATCH_SIZE = 300;
 /** Collection 整批收敛的切块上限（按系列条数） */
 const PUBLISH_COLLECTION_BATCH_SIZE = 200;
 
+/** ARTICLE 目标整批 upsert 的切块上限（按目标条数） */
+const PUBLISH_ARTICLE_BATCH_SIZE = 300;
+
 /** 单人 sweep 的 updateMany 单次 IN 列表上限, 避免超长 SQL */
 const ABSENT_SWEEP_CHUNK_SIZE = 500;
 const SUCCESSFUL_STATUSES = new Set<ScanJobStatus>([
@@ -621,7 +624,7 @@ export async function publishScanResult(
     const articleCurrentKeys = new Set<string>();
 
     await runBatchesWithTimeoutSplit(
-      chunkByWeight(articleTargets, PUBLISH_QUERY_BUDGET, () => 2),
+      chunkArray(articleTargets, PUBLISH_ARTICLE_BATCH_SIZE),
       async (targetBatch) => {
         const impacted = await withLongTransaction(async (tx) =>
           publishTargetsChunk(tx, {
@@ -797,53 +800,6 @@ function buildTargetSliceKey(
   return [altPlane, writeTargetId, locale].join("::");
 }
 
-async function upsertPublishedTarget(
-  tx: Prisma.TransactionClient,
-  input: ResultTargetRow & {
-    lastPublishedScanJobId: string;
-    lastSeenAt: Date;
-    presentStatus: PresentStatus;
-  },
-) {
-  return tx.altTarget.upsert({
-    where: {
-      shopId_altPlane_writeTargetId_locale: {
-        shopId: input.shopId,
-        altPlane: input.altPlane,
-        writeTargetId: input.writeTargetId,
-        locale: input.locale,
-      },
-    },
-    create: {
-      shopId: input.shopId,
-      altPlane: input.altPlane,
-      writeTargetId: input.writeTargetId,
-      locale: input.locale,
-      displayTitle: input.displayTitle,
-      displayHandle: input.displayHandle,
-      previewUrl: input.previewUrl,
-      currentAltText: input.currentAltText,
-      currentAltEmpty: input.currentAltEmpty,
-      lastPublishedScanJobId: input.lastPublishedScanJobId,
-      lastSeenAt: input.lastSeenAt,
-      presentStatus: input.presentStatus,
-    },
-    update: {
-      displayTitle: input.displayTitle,
-      displayHandle: input.displayHandle,
-      previewUrl: input.previewUrl,
-      currentAltText: input.currentAltText,
-      currentAltEmpty: input.currentAltEmpty,
-      lastPublishedScanJobId: input.lastPublishedScanJobId,
-      lastSeenAt: input.lastSeenAt,
-      presentStatus: input.presentStatus,
-    },
-    select: {
-      id: true,
-    },
-  });
-}
-
 /**
  * 单块目标写入：按唯一键 upsert 该 plane 的目标并标记 PRESENT。
  * currentKeys 由调用方跨块累积，供后续 sweep 判定"本次扫描未出现"的目标。
@@ -858,16 +814,25 @@ async function publishTargetsChunk(
     now: Date;
   },
 ): Promise<string[]> {
-  const impactedTargetIds: string[] = [];
+  // 整批 upsert：往返次数固定 4 次，与块内目标数无关（原实现逐条 upsert）
+  const impactedTargetIds = await upsertAltTargetsBatch(tx, {
+    shopId: input.shopId,
+    scanJobId: input.scanJobId,
+    now: input.now,
+    rows: input.resultTargets.map((target) => ({
+      altPlane: target.altPlane,
+      writeTargetId: target.writeTargetId,
+      locale: target.locale,
+      displayTitle: target.displayTitle,
+      displayHandle: target.displayHandle,
+      previewUrl: target.previewUrl,
+      currentAltText: target.currentAltText,
+      currentAltEmpty: target.currentAltEmpty,
+      presentStatus: "PRESENT",
+    })),
+  });
 
   for (const target of input.resultTargets) {
-    const publishedTarget = await upsertPublishedTarget(tx, {
-      ...target,
-      lastPublishedScanJobId: input.scanJobId,
-      lastSeenAt: input.now,
-      presentStatus: "PRESENT",
-    });
-    impactedTargetIds.push(publishedTarget.id);
     input.currentKeys.add(
       buildTargetSliceKey(target.altPlane, target.writeTargetId, target.locale),
     );
