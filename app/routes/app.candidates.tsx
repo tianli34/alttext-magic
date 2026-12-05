@@ -12,8 +12,11 @@ import genStyles from "../components/generation/GenerationFlow.module.css";
 import { useGenerationFlow } from "../hooks/useGenerationFlow";
 import { useInfiniteScroll } from "../hooks/useInfiniteScroll";
 import { GenerationFlow } from "../components/generation/GenerationFlow";
-import { formatRelativeTime } from "../lib/format";
+import { formatNumber, formatRelativeTime } from "../lib/format";
 import { useTimezone } from "../lib/timezone";
+import { useLocale, useT } from "../i18n/provider";
+import type { Translator } from "../i18n";
+import type { MessageKey } from "../i18n/messages/zh-CN";
 import {
   extractResponseError,
   parseJsonResponse,
@@ -109,35 +112,39 @@ interface UsageState {
   usages: UsageDetail[];
 }
 
-const GROUP_LABELS: Record<GroupType, string> = {
-  PRODUCT_MEDIA: "商品",
-  FILES: "文件",
-  COLLECTION: "合集",
-  ARTICLE: "文章",
+/** 分组类型 → 展示名：key 由 groupType 拼出，新增分组类型却漏翻译会在编译期报错 */
+function groupLabel(t: Translator, groupType: GroupType): string {
+  return t(`candidates.group.${groupType}`);
+}
+
+/** 候选状态 → 展示名（同上，按 status 拼 key） */
+function statusLabel(t: Translator, status: CandidateStatus): string {
+  return t(`candidates.status.${status}`);
+}
+
+/** 影响范围的资源类型：usageType 是服务端字符串，未知值原样显示 */
+const USAGE_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  PRODUCT: "candidates.usage.type.PRODUCT",
+  FILE: "candidates.usage.type.FILE",
+  FILES: "candidates.usage.type.FILES",
+  COLLECTION: "candidates.usage.type.COLLECTION",
+  ARTICLE: "candidates.usage.type.ARTICLE",
 };
 
-const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
-  { value: "", label: "All" },
-  { value: "PENDING", label: "Pending" },
-  { value: "HAS_ALT", label: "Has Alt" },
-  { value: "DECORATIVE_SKIPPED", label: "Decorative" },
+function usageTypeLabel(t: Translator, usageType: string): string {
+  const key = USAGE_TYPE_LABEL_KEYS[usageType];
+  return key ? t(key) : usageType;
+}
+
+const STATUS_OPTIONS: Array<{ value: StatusFilter; labelKey: MessageKey }> = [
+  { value: "", labelKey: "candidates.statusFilter.all" },
+  { value: "PENDING", labelKey: "candidates.statusFilter.PENDING" },
+  { value: "HAS_ALT", labelKey: "candidates.statusFilter.HAS_ALT" },
+  {
+    value: "DECORATIVE_SKIPPED",
+    labelKey: "candidates.statusFilter.DECORATIVE_SKIPPED",
+  },
 ];
-
-const STATUS_LABELS: Record<CandidateStatus, string> = {
-  INITIAL: "Initial",
-  PENDING: "Pending",
-  HAS_ALT: "Has Alt",
-  DECORATIVE_SKIPPED: "Decorative",
-  GENERATION_FAILED_RETRYABLE: "Generation failed",
-  GENERATED: "Generated",
-  GENERATING: "Generating",
-  WRITEBACK_FAILED_RETRYABLE: "Writeback failed",
-  WRITEBACK_FAILED_PERMANENT: "Writeback failed (re-auth required)",
-  WRITTEN: "Written",
-  RESOLVED: "Resolved",
-  NOT_FOUND: "Not found",
-  SKIPPED_ALREADY_FILLED: "Already filled",
-};
 
 /** 距列表末尾还剩多少个条目时就开始加载下一页（提前触发，不等滚到底） */
 const PREFETCH_ITEMS = 11;
@@ -185,12 +192,23 @@ function getStatusToneClass(status: CandidateStatus): string {
   return "";
 }
 
-function formatPosition(positionIndex: number, usageCount: number): string {
-  return `Image ${positionIndex} of ${usageCount}`;
+/** 主图序位：「第 n 张 / 共 m 张」，序位只对商品媒体有意义 */
+function formatPosition(
+  t: Translator,
+  positionIndex: number,
+  usageCount: number,
+): string {
+  return t("candidates.row.position", {
+    position: positionIndex,
+    count: usageCount,
+  });
 }
 
-function formatUsagePosition(positionIndex: number | null): string {
-  return positionIndex === null ? "位置未知" : `Image ${positionIndex}`;
+/** 单个使用位置的序位；服务端未给序位时说明未知，而不是显示「第 0 张」 */
+function formatUsagePosition(t: Translator, positionIndex: number | null): string {
+  return positionIndex === null
+    ? t("candidates.row.positionUnknown")
+    : t("candidates.row.usagePosition", { position: positionIndex });
 }
 
 function buildCandidateQuery(
@@ -225,6 +243,8 @@ function mergeUniqueItems(
 
 export default function AppCandidatesPage() {
   const timezone = useTimezone();
+  const t = useT();
+  const locale = useLocale();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedGroup = isGroupType(searchParams.get("group"))
     ? searchParams.get("group") as GroupType
@@ -310,16 +330,17 @@ export default function AppCandidatesPage() {
 
   /** 主按钮文案随选中构成变化：纯写回不生成，文案必须如实反映（否则像是在重复消耗额度） */
   const processLabel = useMemo(() => {
-    const suffix = selectedCount > 0 ? ` (${selectedCount})` : "";
+    const base =
+      retrySelection.generateIds.length > 0 && retrySelection.writebackIds.length > 0
+        ? t("candidates.action.generateAndWriteback")
+        : retrySelection.writebackIds.length > 0
+          ? t("candidates.action.retryWriteback")
+          : t("candidates.action.generateAlt");
 
-    if (retrySelection.generateIds.length > 0 && retrySelection.writebackIds.length > 0) {
-      return `Generate & Write back${suffix}`;
-    }
-    if (retrySelection.writebackIds.length > 0) {
-      return `Retry Writeback${suffix}`;
-    }
-    return `Generate Alt Text${suffix}`;
-  }, [retrySelection, selectedCount]);
+    return selectedCount > 0
+      ? t("candidates.action.withCount", { label: base, count: selectedCount })
+      : base;
+  }, [retrySelection, selectedCount, t]);
 
   const selectedGroupValue = selectedGroup || "";
 
@@ -382,7 +403,7 @@ export default function AppCandidatesPage() {
         setNextCursor(candidates.nextCursor);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setError(err instanceof Error ? err.message : "加载失败，请刷新页面重试");
+        setError(err instanceof Error ? err.message : t("common.loadFailed"));
       } finally {
         setLoading(false);
       }
@@ -393,7 +414,7 @@ export default function AppCandidatesPage() {
     return () => {
       controller.abort();
     };
-  }, [fetchCandidates]);
+  }, [fetchCandidates, t]);
 
   const groupOptions = useMemo(() => groups, [groups]);
 
@@ -428,11 +449,11 @@ export default function AppCandidatesPage() {
       setNextCursor(response.nextCursor);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      setError(err instanceof Error ? err.message : "加载更多失败");
+      setError(err instanceof Error ? err.message : t("common.loadMoreFailed"));
     } finally {
       setLoadingMore(false);
     }
-  }, [fetchCandidates, loadingMore, nextCursor]);
+  }, [fetchCandidates, loadingMore, nextCursor, t]);
 
   const toggleUsages = useCallback(
     async (item: CandidateItem) => {
@@ -470,13 +491,13 @@ export default function AppCandidatesPage() {
           ...current,
           [item.altCandidateId]: {
             loading: false,
-            error: err instanceof Error ? err.message : "影响范围加载失败",
+            error: err instanceof Error ? err.message : t("candidates.usage.loadFailed"),
             usages: [],
           },
         }));
       }
     },
-    [expandedId, usageByCandidateId],
+    [expandedId, usageByCandidateId, t],
   );
 
   /* ---- Toast helper ---- */
@@ -552,7 +573,7 @@ export default function AppCandidatesPage() {
         // tab 计数同步刷新，否则标记后 Pending / Decorative 数字停在旧值
         void refreshGroupCounts();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "操作失败，请重试");
+        showToast(err instanceof Error ? err.message : t("common.operationFailed"));
       } finally {
         setMarkingIds((prev) => {
           const next = new Set(prev);
@@ -561,7 +582,7 @@ export default function AppCandidatesPage() {
         });
       }
     },
-    [showToast, selectedStatus, refreshGroupCounts],
+    [showToast, selectedStatus, refreshGroupCounts, t],
   );
 
   /* ---- 无限滚动（瀑布流） ---- */
@@ -656,12 +677,12 @@ export default function AppCandidatesPage() {
 
   return (
     <>
-    <s-page heading="候选列表">
-      <s-section heading="筛选">
+    <s-page heading={t("candidates.title")}>
+      <s-section heading={t("candidates.filter")}>
         <s-stack direction="block" gap="base">
           <div className={styles.toolbar}>
             <label className={styles.field}>
-              <s-text tone="neutral">Group</s-text>
+              <s-text tone="neutral">{t("candidates.filter.group")}</s-text>
               <select
                 className={styles.select}
                 value={selectedGroupValue}
@@ -669,18 +690,22 @@ export default function AppCandidatesPage() {
                   updateFilter({ group: event.currentTarget.value as GroupType | "" })
                 }
               >
-                <option value="">全部 scope 内分组</option>
+                <option value="">{t("candidates.filter.groupAll")}</option>
                 {groupOptions.map((group) => (
                   <option key={group.groupType} value={group.groupType}>
-                    {GROUP_LABELS[group.groupType]}
+                    {groupLabel(t, group.groupType)}
                   </option>
                 ))}
               </select>
             </label>
 
             <div className={styles.field}>
-              <s-text tone="neutral">Status</s-text>
-              <div className={styles.tabs} role="tablist" aria-label="候选状态筛选">
+              <s-text tone="neutral">{t("candidates.filter.status")}</s-text>
+              <div
+                className={styles.tabs}
+                role="tablist"
+                aria-label={t("candidates.filter.statusAria")}
+              >
                 {STATUS_OPTIONS.map((option) => {
                   const countKey = option.value === "" ? "all"
                     : option.value === "DECORATIVE_SKIPPED" ? "decorative"
@@ -696,9 +721,9 @@ export default function AppCandidatesPage() {
                       }`}
                       onClick={() => updateFilter({ status: option.value })}
                     >
-                      {option.label}
+                      {t(option.labelKey)}
                       {count > 0 && (
-                        <span className={styles.tabCount}> ({count.toLocaleString("zh-CN")})</span>
+                        <span className={styles.tabCount}> ({formatNumber(count, locale)})</span>
                       )}
                     </button>
                   );
@@ -715,16 +740,16 @@ export default function AppCandidatesPage() {
         </s-stack>
       </s-section>
 
-      <s-section heading="图片">
+      <s-section heading={t("candidates.section.images")}>
         {loading ? (
           <s-box padding="base" borderRadius="base" background="subdued" borderWidth="base">
-            <s-text tone="neutral">正在加载候选图片…</s-text>
+            <s-text tone="neutral">{t("candidates.loading")}</s-text>
           </s-box>
         ) : items.length === 0 ? (
           <s-box padding="base" borderRadius="base" background="subdued" borderWidth="base">
             <s-stack direction="block" gap="small">
-              <s-heading>暂无候选图片</s-heading>
-              <s-text tone="neutral">当前筛选条件下没有需要处理的图片。</s-text>
+              <s-heading>{t("candidates.empty.title")}</s-heading>
+              <s-text tone="neutral">{t("candidates.empty.hint")}</s-text>
             </s-stack>
           </s-box>
         ) : (
@@ -739,10 +764,12 @@ export default function AppCandidatesPage() {
                     onClick={allSelectableSelected ? deselectAll : selectAll}
                     disabled={isGenerating}
                   >
-                    {allSelectableSelected ? "取消全选" : "全选"}
+                    {allSelectableSelected
+                      ? t("candidates.bulk.deselectAll")
+                      : t("candidates.bulk.selectAll")}
                   </button>
                   <span className={genStyles.toolbarText}>
-                    已选 {selectedCount} 张
+                    {t("candidates.bulk.selectedCount", { count: selectedCount })}
                   </span>
                 </div>
                 <div className={genStyles.toolbarRight}>
@@ -788,8 +815,10 @@ export default function AppCandidatesPage() {
                           checked={isSelected}
                           disabled={!isSelectable || isGenerating}
                           onChange={() => toggleSelect(item.altCandidateId)}
-                          title={draftExpired ? "生成草稿已过期（超过 30 天），需重新扫描后再生成" : undefined}
-                          aria-label={`选择 ${item.primaryUsage.title ?? "未命名资源"}`}
+                          title={draftExpired ? t("candidates.row.draftExpired") : undefined}
+                          aria-label={t("candidates.row.selectAria", {
+                            title: item.primaryUsage.title ?? t("common.unnamedResource"),
+                          })}
                         />
                       </div>
 
@@ -801,14 +830,14 @@ export default function AppCandidatesPage() {
                           loading="lazy"
                         />
                       ) : (
-                        <div className={styles.thumbnailFallback}>No image</div>
+                        <div className={styles.thumbnailFallback}>{t("candidates.noImage")}</div>
                       )}
 
                       <s-stack direction="block" gap="small">
                         <div className={styles.meta}>
-                          <span className={styles.badge}>{GROUP_LABELS[item.groupType]}</span>
+                          <span className={styles.badge}>{groupLabel(t, item.groupType)}</span>
                           <span className={`${styles.badge} ${getStatusToneClass(item.status)}`}>
-                            {STATUS_LABELS[item.status] ?? item.status}
+                            {statusLabel(t, item.status)}
                           </span>
                           {item.contextMode && (
                             <span className={styles.badge}>{item.contextMode}</span>
@@ -816,20 +845,25 @@ export default function AppCandidatesPage() {
                         </div>
 
                         <s-heading>
-                          {item.primaryUsage.title ?? item.primaryUsage.handle ?? "未命名资源"}
+                          {item.primaryUsage.title ??
+                            item.primaryUsage.handle ??
+                            t("common.unnamedResource")}
                         </s-heading>
 
                         <s-stack direction="inline" gap="base">
                           {item.primaryUsage.positionIndex !== null && (
                             <s-text tone="neutral">
                               {formatPosition(
+                                t,
                                 item.primaryUsage.positionIndex,
                                 item.usageCountPresent,
                               )}
                             </s-text>
                           )}
                           <s-text tone="neutral">
-                            总使用数 {item.usageCountPresent.toLocaleString("zh-CN")}
+                            {t("candidates.row.totalUsages", {
+                              count: formatNumber(item.usageCountPresent, locale),
+                            })}
                           </s-text>
                         </s-stack>
 
@@ -840,7 +874,9 @@ export default function AppCandidatesPage() {
                             </s-text>
                             {item.draftCreatedAt && (
                               <span style={{ fontSize: "0.8125rem", color: "var(--text-subdued)" }}>
-                                生成于 {formatRelativeTime(item.draftCreatedAt, timezone)}
+                                {t("candidates.row.draftCreatedAt", {
+                                  time: formatRelativeTime(item.draftCreatedAt, timezone, locale),
+                                })}
                               </span>
                             )}
                           </>
@@ -852,8 +888,10 @@ export default function AppCandidatesPage() {
                           onClick={() => void toggleUsages(item)}
                         >
                           {item.additionalUsageCount > 0
-                            ? `+${item.additionalUsageCount.toLocaleString("zh-CN")} more ${item.additionalUsageCount === 1 ? "usage" : "usages"}`
-                            : "查看影响范围"}
+                            ? t("candidates.row.moreUsages", {
+                                count: formatNumber(item.additionalUsageCount, locale),
+                              })
+                            : t("candidates.row.viewImpact")}
                         </button>
                       </s-stack>
 
@@ -866,7 +904,7 @@ export default function AppCandidatesPage() {
                             {confirmId === item.altCandidateId ? (
                               <div className={styles.confirmRow}>
                                 <span style={{ fontSize: "0.8125rem" }}>
-                                  确认?
+                                  {t("candidates.decorative.confirmPrompt")}
                                 </span>
                                 <button
                                   type="button"
@@ -880,14 +918,14 @@ export default function AppCandidatesPage() {
                                     )
                                   }
                                 >
-                                  确认
+                                  {t("common.confirm")}
                                 </button>
                                 <button
                                   type="button"
                                   className={styles.confirmNo}
                                   onClick={() => setConfirmId(null)}
                                 >
-                                  取消
+                                  {t("common.cancel")}
                                 </button>
                               </div>
                             ) : (
@@ -904,10 +942,10 @@ export default function AppCandidatesPage() {
                                 }
                               >
                                 {markingIds.has(item.altCandidateId)
-                                  ? "处理中…"
+                                  ? t("candidates.decorative.processing")
                                   : item.status === "PENDING" || item.status === "INITIAL"
-                                    ? "标记为装饰性"
-                                    : "取消装饰性标记"}
+                                    ? t("candidates.decorative.mark")
+                                    : t("candidates.decorative.unmark")}
                               </button>
                             )}
                           </>
@@ -917,7 +955,7 @@ export default function AppCandidatesPage() {
                           className={styles.linkButton}
                           onClick={() => void toggleUsages(item)}
                         >
-                          {isExpanded ? "收起" : "展开"}
+                          {isExpanded ? t("common.collapse") : t("common.expand")}
                         </button>
                       </div>
                     </div>
@@ -925,7 +963,7 @@ export default function AppCandidatesPage() {
                     {isExpanded && (
                       <div className={styles.usagePanel}>
                         {usageState?.loading ? (
-                          <s-text tone="neutral">正在加载影响范围…</s-text>
+                          <s-text tone="neutral">{t("candidates.usage.loading")}</s-text>
                         ) : usageState?.error ? (
                           <s-text tone="critical">{usageState.error}</s-text>
                         ) : usageState && usageState.usages.length > 0 ? (
@@ -936,21 +974,23 @@ export default function AppCandidatesPage() {
                                 className={styles.usageItem}
                               >
                                 <s-stack direction="inline" gap="small">
-                                  <span className={styles.badge}>{usage.usageType}</span>
+                                  <span className={styles.badge}>
+                                    {usageTypeLabel(t, usage.usageType)}
+                                  </span>
                                   <s-link href={usage.shopifyAdminUrl} target="_blank">
                                     {usage.usageId}
                                   </s-link>
                                 </s-stack>
                                 {usage.usageType === "PRODUCT" && (
                                   <s-text tone="neutral">
-                                    {formatUsagePosition(usage.positionIndex)}
+                                    {formatUsagePosition(t, usage.positionIndex)}
                                   </s-text>
                                 )}
                               </div>
                             ))}
                           </div>
                         ) : (
-                          <s-text tone="neutral">暂无可展示的影响范围。</s-text>
+                          <s-text tone="neutral">{t("candidates.usage.empty")}</s-text>
                         )}
                       </div>
                     )}
@@ -1001,7 +1041,7 @@ export default function AppCandidatesPage() {
         提示若留在列表末尾就永远看不见，等于没有反馈。 */}
     {loadingMore && (
       <div className={styles.loadingPill} role="status">
-        <s-text tone="neutral">正在加载更多…</s-text>
+        <s-text tone="neutral">{t("candidates.loadingMore")}</s-text>
       </div>
     )}
 
