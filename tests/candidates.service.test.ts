@@ -10,6 +10,7 @@ import {
 } from "@prisma/client";
 import {
   buildCandidateListQuery,
+  encodeCandidateListCursor,
   listCandidates,
   type CandidateListDataAccess,
   type CandidateListRow,
@@ -53,6 +54,7 @@ function createRow(
     currentAlt: null,
     draftAlt: null,
     draftCreatedAt: null,
+    sortAt: new Date("2026-01-01T00:00:00.000Z"),
     ...overrides,
   };
 }
@@ -172,7 +174,11 @@ async function run(): Promise<void> {
       ["cgp-011", "cgp-012"],
       "分页应截取 limit 条，避免重复暴露探测行",
     );
-    assert.equal(data.nextCursor, "cgp-012", "有下一页时 nextCursor 为本页最后 id");
+    assert.equal(
+      data.nextCursor,
+      encodeCandidateListCursor(new Date("2026-01-01T00:00:00.000Z"), "cgp-012"),
+      "有下一页时 nextCursor 应带排序键 sortAt 与本页最后 id",
+    );
   }
 
   {
@@ -209,8 +215,8 @@ async function run(): Promise<void> {
   }
 
   {
-    // 排序方向回归：新发现的候选必须出现在列表顶部（id 递减），
-    // 且翻页游标必须与排序同向，否则会取到重复页或直接取空。
+    // 排序回归：列表按「最近活动」（投影/候选/装饰标记 updated_at 的最大值）倒序，
+    // 被更新的条目才会浮到顶部；游标必须带同一排序键，否则同刻条目翻页重复或漏。
     const firstPage = buildCandidateListQuery(
       "shop-1",
       [CandidateGroupType.PRODUCT_MEDIA],
@@ -218,19 +224,40 @@ async function run(): Promise<void> {
     ) as unknown as { text: string };
     assert.match(
       firstPage.text,
-      /ORDER BY cgp\.id DESC/,
-      "首屏应按 id 递减排序（最新发现在顶部）",
+      /GREATEST\(/,
+      "排序键应由 GREATEST 聚合投影/候选/装饰标记的 updated_at",
+    );
+    assert.match(
+      firstPage.text,
+      /ORDER BY "sortAt" DESC, "id" DESC/,
+      "应按最近活动时间倒序、id 兜底",
     );
 
+    const activityCursor = encodeCandidateListCursor(
+      new Date("2026-05-01T00:00:00.000Z"),
+      "cgp-010",
+    );
     const nextPage = buildCandidateListQuery(
+      "shop-1",
+      [CandidateGroupType.PRODUCT_MEDIA],
+      { limit: 20, cursor: activityCursor },
+    ) as unknown as { text: string };
+    assert.match(
+      nextPage.text,
+      /\("sortAt", "id"\) < \(\$/,
+      "复合游标必须与 ORDER BY 同向（行比较递减）",
+    );
+
+    // 部署瞬间仍在跑的旧页面可能带着纯 id 游标，需退回单键比较而不是直接报错。
+    const legacyPage = buildCandidateListQuery(
       "shop-1",
       [CandidateGroupType.PRODUCT_MEDIA],
       { limit: 20, cursor: "cgp-010" },
     ) as unknown as { text: string };
     assert.match(
-      nextPage.text,
-      /cgp\.id < \$/,
-      "翻页游标必须与 DESC 排序同向（取更小的 id）",
+      legacyPage.text,
+      /WHERE "id" < \$/,
+      "旧式纯 id 游标应退化为单键游标",
     );
   }
 
