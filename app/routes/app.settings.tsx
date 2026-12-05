@@ -1,8 +1,16 @@
+/**
+ * File: app/routes/app.settings.tsx
+ * Purpose: 设置页：扫描范围勾选（保存后无需重新扫描即生效）、当前计划摘要、
+ *          帮助与支持入口。文案全部走 i18n。
+ */
 import { useState, useEffect, useCallback } from "react";
 import { useLocation } from "react-router";
 import type { ScopeFlagState } from "../lib/scope-utils";
 import { SCOPE_FLAG_ORDER } from "../lib/scope-utils";
 import { buildAppPath } from "../lib/app-navigation";
+import { formatNumber } from "../lib/format";
+import { useLocale, useT } from "../i18n/provider";
+import type { MessageKey } from "../i18n/messages/zh-CN";
 
 interface ScopeSettings {
   scanScopeFlags: ScopeFlagState;
@@ -29,22 +37,25 @@ interface SettingsData {
   helpLinks: HelpLinks;
 }
 
-const SCOPE_LABELS: Record<string, string> = {
-  PRODUCT_MEDIA: "产品媒体",
-  FILES: "文件库图片",
-  COLLECTION_IMAGE: "集合封面图",
-  ARTICLE_IMAGE: "文章封面图",
+/** 扫描范围：标签与说明都用 i18n key，渲染时再翻译 */
+const SCOPE_LABEL_KEYS: Record<string, MessageKey> = {
+  PRODUCT_MEDIA: "settings.scope.PRODUCT_MEDIA",
+  FILES: "settings.scope.FILES",
+  COLLECTION_IMAGE: "settings.scope.COLLECTION_IMAGE",
+  ARTICLE_IMAGE: "settings.scope.ARTICLE_IMAGE",
 };
 
-const SCOPE_DESCRIPTIONS: Record<string, string> = {
-  PRODUCT_MEDIA: "产品页面的所有图片与媒体文件",
-  FILES: "店铺文件库中上传的通用素材与营销图",
-  COLLECTION_IMAGE: "各集合的横幅与封面图片",
-  ARTICLE_IMAGE: "博客文章的封面图片",
+const SCOPE_DESCRIPTION_KEYS: Record<string, MessageKey> = {
+  PRODUCT_MEDIA: "settings.scopeDesc.PRODUCT_MEDIA",
+  FILES: "settings.scopeDesc.FILES",
+  COLLECTION_IMAGE: "settings.scopeDesc.COLLECTION_IMAGE",
+  ARTICLE_IMAGE: "settings.scopeDesc.ARTICLE_IMAGE",
 };
 
 export default function AppSettingsPage() {
   const location = useLocation();
+  const t = useT();
+  const locale = useLocale();
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -62,20 +73,20 @@ export default function AppSettingsPage() {
       setFetchError(null);
       try {
         const res = await fetch("/api/settings", { signal: controller.signal });
-        if (!res.ok) throw new Error(`请求失败 (${res.status})`);
+        if (!res.ok) throw new Error(t("settings.requestFailed", { status: res.status }));
         const data = await res.json() as SettingsData;
         setSettings(data);
         setScopeFlags(data.scopes.scanScopeFlags);
         setOriginalScopeFlags(data.scopes.scanScopeFlags);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setFetchError(err instanceof Error ? err.message : "加载失败");
+        setFetchError(err instanceof Error ? err.message : t("settings.loadFailed"));
       } finally {
         setLoading(false);
       }
     })();
     return () => controller.abort();
-  }, []);
+  }, [t]);
 
   const handleToggle = useCallback((flag: string) => {
     setScopeFlags((prev) => prev ? { ...prev, [flag]: !prev[flag as keyof ScopeFlagState] } : prev);
@@ -103,27 +114,29 @@ export default function AppSettingsPage() {
 
       if (!res.ok) {
         const body = await res.json() as { error?: string };
-        setSaveError(body.error ?? `保存失败 (${res.status})`);
+        setSaveError(
+          body.error ?? t("settings.saveFailed", { status: res.status }),
+        );
         setSaving(false);
         return;
       }
 
       setOriginalScopeFlags({ ...scopeFlags });
-      setToastMessage("扫描范围已更新");
+      setToastMessage(t("settings.scopeUpdated"));
       setTimeout(() => setToastMessage(null), 3000);
     } catch {
-      setSaveError("网络错误，请稍后重试");
+      setSaveError(t("common.networkError"));
     } finally {
       setSaving(false);
     }
-  }, [scopeFlags, hasChanges]);
+  }, [scopeFlags, hasChanges, t]);
 
   if (loading) {
     return (
-      <s-page heading="Settings">
-        <s-section heading="设置">
+      <s-page heading={t("settings.title")}>
+        <s-section heading={t("settings.title")}>
           <s-box padding="base" borderRadius="base" background="subdued" borderWidth="base">
-            <s-text tone="neutral">正在加载设置…</s-text>
+            <s-text tone="neutral">{t("settings.loading")}</s-text>
           </s-box>
         </s-section>
       </s-page>
@@ -132,8 +145,8 @@ export default function AppSettingsPage() {
 
   if (fetchError) {
     return (
-      <s-page heading="Settings">
-        <s-section heading="设置">
+      <s-page heading={t("settings.title")}>
+        <s-section heading={t("settings.title")}>
           <s-box padding="base" borderRadius="base" background="strong">
             <s-text tone="critical">{fetchError}</s-text>
           </s-box>
@@ -163,22 +176,30 @@ export default function AppSettingsPage() {
   };
 
   return (
-    <s-page heading="Settings">
+    <s-page heading={t("settings.title")}>
       {toastMessage && <s-toast content={toastMessage} />}
 
       {/* ── 扫描范围 ── */}
-      <s-section heading="扫描范围">
+      <s-section heading={t("settings.scanScope")}>
         <s-stack direction="block" gap="base">
-          <s-text>选择当前店铺希望扫描的图片类型。修改后保存即可生效，无需重新扫描。</s-text>
+          <s-text>{t("settings.scanScope.desc")}</s-text>
 
           <s-box padding="base" borderWidth="base" borderRadius="base">
             <s-stack direction="block" gap="base">
               <s-stack direction="inline" gap="small">
-                <s-text tone="neutral">已选 {enabledCount}/{SCOPE_FLAG_ORDER.length}</s-text>
+                <s-text tone="neutral">
+                  {t("settings.scopeSelected", {
+                    enabled: formatNumber(enabledCount, locale),
+                    total: formatNumber(SCOPE_FLAG_ORDER.length, locale),
+                  })}
+                </s-text>
               </s-stack>
 
               <s-stack direction="block" gap="small">
-                {SCOPE_FLAG_ORDER.map((flag) => (
+                {SCOPE_FLAG_ORDER.map((flag) => {
+                  const labelKey = SCOPE_LABEL_KEYS[flag];
+                  const descriptionKey = SCOPE_DESCRIPTION_KEYS[flag];
+                  return (
                   <s-box
                     key={flag}
                     padding="small"
@@ -187,6 +208,7 @@ export default function AppSettingsPage() {
                     background={scopeFlags[flag] ? "subdued" : "base"}
                   >
                     <label
+                      htmlFor={`scope-flag-${flag}`}
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -195,21 +217,23 @@ export default function AppSettingsPage() {
                       }}
                     >
                       <input
+                        id={`scope-flag-${flag}`}
                         type="checkbox"
                         checked={scopeFlags[flag]}
                         onChange={() => handleToggle(flag)}
                         style={{ minWidth: "1rem", minHeight: "1rem" }}
                       />
                       <div>
-                        <strong>{SCOPE_LABELS[flag]}</strong>
+                        <strong>{labelKey ? t(labelKey) : flag}</strong>
                         <br />
                         <span style={{ fontSize: "0.85em", color: "#6d7175" }}>
-                          {SCOPE_DESCRIPTIONS[flag]}
+                          {descriptionKey ? t(descriptionKey) : ""}
                         </span>
                       </div>
                     </label>
                   </s-box>
-                ))}
+                  );
+                })}
               </s-stack>
             </s-stack>
           </s-box>
@@ -221,10 +245,10 @@ export default function AppSettingsPage() {
               disabled={saveButtonDisabled}
               style={saveButtonStyle}
             >
-              {saving ? "保存中…" : "保存"}
+              {saving ? t("common.saving") : t("common.save")}
             </button>
             {hasChanges && (
-              <s-text tone="neutral">有未保存的更改</s-text>
+              <s-text tone="neutral">{t("settings.unsaved")}</s-text>
             )}
           </s-stack>
 
@@ -237,22 +261,30 @@ export default function AppSettingsPage() {
       </s-section>
 
       {/* ── 当前计划 ── */}
-      <s-section heading="当前计划">
+      <s-section heading={t("settings.currentPlan")}>
         <s-box padding="base" borderWidth="base" borderRadius="base">
           <s-stack direction="block" gap="base">
             <s-stack direction="inline" gap="small">
-              <s-text tone="neutral">计划：</s-text>
+              <s-text tone="neutral">{t("settings.planLabel")}</s-text>
               <s-text><strong>{settings.plan.displayName}</strong></s-text>
             </s-stack>
 
             <s-stack direction="inline" gap="small">
-              <s-text tone="neutral">月额度：</s-text>
-              <s-text>{settings.plan.monthlyQuota} 条</s-text>
+              <s-text tone="neutral">{t("settings.monthlyQuotaLabel")}</s-text>
+              <s-text>
+                {t("settings.monthlyQuotaValue", {
+                  count: formatNumber(settings.plan.monthlyQuota, locale),
+                })}
+              </s-text>
             </s-stack>
 
             <s-stack direction="inline" gap="small">
-              <s-text tone="neutral">增量扫描：</s-text>
-              <s-text>{settings.plan.incrementalScanEnabled ? "已启用" : "未启用"}</s-text>
+              <s-text tone="neutral">{t("settings.incrementalLabel")}</s-text>
+              <s-text>
+                {settings.plan.incrementalScanEnabled
+                  ? t("settings.enabled")
+                  : t("settings.disabled")}
+              </s-text>
             </s-stack>
 
             <s-stack direction="inline" gap="small">
@@ -264,7 +296,7 @@ export default function AppSettingsPage() {
                   cursor: "pointer",
                 }}
               >
-                升级计划 →
+                {t("settings.upgrade")}
               </a>
             </s-stack>
           </s-stack>
@@ -272,7 +304,7 @@ export default function AppSettingsPage() {
       </s-section>
 
       {/* ── 帮助与支持 ── */}
-      <s-section heading="帮助与支持">
+      <s-section heading={t("settings.help")}>
         <s-box padding="base" borderWidth="base" borderRadius="base">
           <s-stack direction="block" gap="small">
             <a
@@ -284,7 +316,7 @@ export default function AppSettingsPage() {
                 textDecoration: "underline",
               }}
             >
-              常见问题 (FAQ)
+              {t("settings.help.faq")}
             </a>
             <a
               href={settings.helpLinks.contact}
@@ -295,7 +327,7 @@ export default function AppSettingsPage() {
                 textDecoration: "underline",
               }}
             >
-              联系我们
+              {t("settings.help.contact")}
             </a>
             <a
               href={settings.helpLinks.docs}
@@ -306,7 +338,7 @@ export default function AppSettingsPage() {
                 textDecoration: "underline",
               }}
             >
-              使用文档
+              {t("settings.help.docs")}
             </a>
           </s-stack>
         </s-box>

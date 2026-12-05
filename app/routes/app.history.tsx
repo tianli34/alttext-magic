@@ -6,8 +6,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import styles from "../components/history/HistoryPage.module.css";
 import { useTimezone } from "../lib/timezone";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, formatNumber } from "../lib/format";
 import { parseJsonResponse } from "../lib/http-error";
+import { useLocale, useT } from "../i18n/provider";
+import type { Translator } from "../i18n";
+import type { MessageKey } from "../i18n/messages/zh-CN";
 
 type AltPlane = "FILE_ALT" | "COLLECTION_IMAGE_ALT" | "ARTICLE_IMAGE_ALT";
 type HistoryCategoryFilter = "" | "PRODUCT" | AltPlane;
@@ -42,21 +45,24 @@ interface HistoryResponse {
   };
 }
 
-const HISTORY_CATEGORY_OPTIONS: Array<{ value: HistoryCategoryFilter; label: string }> = [
-  { value: "", label: "全部类型" },
-  { value: "PRODUCT", label: "商品" },
-  { value: "FILE_ALT", label: "文件" },
-  { value: "COLLECTION_IMAGE_ALT", label: "合集" },
-  { value: "ARTICLE_IMAGE_ALT", label: "文章" },
+/** 图片类型筛选项（label 用 i18n key，渲染时再翻译） */
+const HISTORY_CATEGORY_OPTIONS: Array<{ value: HistoryCategoryFilter; labelKey: MessageKey }> = [
+  { value: "", labelKey: "history.filter.allTypes" },
+  { value: "PRODUCT", labelKey: "history.type.product" },
+  { value: "FILE_ALT", labelKey: "history.type.file" },
+  { value: "COLLECTION_IMAGE_ALT", labelKey: "history.type.collection" },
+  { value: "ARTICLE_IMAGE_ALT", labelKey: "history.type.article" },
 ];
 
-function getHistoryPlaneLabel(item: HistoryItem): string {
+function getHistoryPlaneLabel(item: HistoryItem, t: Translator): string {
   const altPlane = item.altPlane;
   if (altPlane === "FILE_ALT") {
-    return item.altTarget.primaryUsage?.type === "PRODUCT" ? "商品" : "文件";
+    return item.altTarget.primaryUsage?.type === "PRODUCT"
+      ? t("history.type.product")
+      : t("history.type.file");
   }
-  if (altPlane === "COLLECTION_IMAGE_ALT") return "合集";
-  if (altPlane === "ARTICLE_IMAGE_ALT") return "文章";
+  if (altPlane === "COLLECTION_IMAGE_ALT") return t("history.type.collection");
+  if (altPlane === "ARTICLE_IMAGE_ALT") return t("history.type.article");
   return altPlane;
 }
 
@@ -78,16 +84,19 @@ function normalizePage(value: string | null): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
 }
 
-function formatUsage(item: HistoryItem): string {
+function formatUsage(item: HistoryItem, t: Translator): string {
   const usage = item.altTarget.primaryUsage;
-  if (!usage) return "无主使用位置";
+  if (!usage) return t("history.usage.none");
   const title = usage.title ?? usage.handle ?? usage.id;
-  const position = usage.positionIndex === null ? "" : ` · 位置 ${usage.positionIndex}`;
-  return `${title}${position}`;
+  return usage.positionIndex === null
+    ? title
+    : t("history.usage.withPosition", { title, position: usage.positionIndex });
 }
 
 export default function AppHistoryPage() {
   const timezone = useTimezone();
+  const t = useT();
+  const locale = useLocale();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedCategory = normalizeHistoryCategory(searchParams.get("category"));
   const selectedPage = normalizePage(searchParams.get("page"));
@@ -140,7 +149,9 @@ export default function AppHistoryPage() {
           signal: controller.signal,
         });
         if (!response.ok) {
-          throw new Error(`历史记录加载失败 (${response.status})`);
+          throw new Error(
+            t("history.loadFailedWithStatus", { status: response.status }),
+          );
         }
 
         const data = await parseJsonResponse<HistoryResponse>(response);
@@ -158,7 +169,7 @@ export default function AppHistoryPage() {
         }));
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setError(err instanceof Error ? err.message : "历史记录加载失败");
+        setError(err instanceof Error ? err.message : t("history.loadFailed"));
       } finally {
         setLoading(false);
       }
@@ -167,19 +178,19 @@ export default function AppHistoryPage() {
     void load();
 
     return () => controller.abort();
-  }, [selectedCategory, selectedPage]);
+  }, [selectedCategory, selectedPage, t]);
 
   const pageInfo = useMemo(
-    () => `${meta.page.toLocaleString("zh-CN")} / ${meta.totalPages.toLocaleString("zh-CN")}`,
-    [meta.page, meta.totalPages],
+    () => `${formatNumber(meta.page, locale)} / ${formatNumber(meta.totalPages, locale)}`,
+    [meta.page, meta.totalPages, locale],
   );
 
   return (
-    <s-page heading="写回历史">
-      <s-section heading="筛选">
+    <s-page heading={t("history.title")}>
+      <s-section heading={t("history.filter")}>
         <div className={styles.toolbar}>
           <label className={styles.field}>
-            <s-text tone="neutral">图片类型</s-text>
+            <s-text tone="neutral">{t("history.filter.imageType")}</s-text>
             <select
               className={styles.select}
               value={selectedCategory}
@@ -189,18 +200,18 @@ export default function AppHistoryPage() {
             >
               {HISTORY_CATEGORY_OPTIONS.map((option) => (
                 <option key={option.value || "ALL"} value={option.value}>
-                  {option.label}
+                  {t(option.labelKey)}
                 </option>
               ))}
             </select>
           </label>
           <s-text tone="neutral">
-            默认展示最近 90 天写回记录，共 {meta.total.toLocaleString("zh-CN")} 条
+            {t("history.filter.summary", { count: formatNumber(meta.total, locale) })}
           </s-text>
         </div>
       </s-section>
 
-      <s-section heading="记录">
+      <s-section heading={t("history.records")}>
         {error && (
           <div className={styles.errorBox}>
             <s-text tone="critical">{error}</s-text>
@@ -209,13 +220,13 @@ export default function AppHistoryPage() {
 
         {loading ? (
           <div className={styles.emptyBox}>
-            <s-text tone="neutral">正在加载写回历史...</s-text>
+            <s-text tone="neutral">{t("history.loading")}</s-text>
           </div>
         ) : items.length === 0 ? (
           <div className={styles.emptyBox}>
             <s-stack direction="block" gap="small">
-              <s-heading>暂无写回记录</s-heading>
-              <s-text tone="neutral">完成首次写回后将在此展示历史。</s-text>
+              <s-heading>{t("history.empty.title")}</s-heading>
+              <s-text tone="neutral">{t("history.empty.hint")}</s-text>
             </s-stack>
           </div>
         ) : (
@@ -224,13 +235,13 @@ export default function AppHistoryPage() {
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>缩略图</th>
-                    <th>图片位置</th>
-                    <th>图片类型</th>
-                    <th>旧 Alt Text</th>
-                    <th>新 Alt Text</th>
-                    <th>AI 模型</th>
-                    <th>写回时间</th>
+                    <th>{t("history.table.thumbnail")}</th>
+                    <th>{t("history.table.position")}</th>
+                    <th>{t("history.table.type")}</th>
+                    <th>{t("history.table.oldAlt")}</th>
+                    <th>{t("history.table.newAlt")}</th>
+                    <th>{t("history.table.model")}</th>
+                    <th>{t("history.table.writtenAt")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -245,19 +256,23 @@ export default function AppHistoryPage() {
                             loading="lazy"
                           />
                         ) : (
-                          <div className={styles.thumbnailFallback}>No image</div>
+                          <div className={styles.thumbnailFallback}>
+                            {t("history.noImage")}
+                          </div>
                         )}
                       </td>
-                      <td className={styles.textCell}>{formatUsage(item)}</td>
+                      <td className={styles.textCell}>{formatUsage(item, t)}</td>
                       <td>
                         <span className={styles.badge}>
-                          {getHistoryPlaneLabel(item)}
+                          {getHistoryPlaneLabel(item, t)}
                         </span>
                       </td>
-                      <td className={styles.textCell}>{item.oldAltText || "(无)"}</td>
+                      <td className={styles.textCell}>
+                        {item.oldAltText || t("common.none")}
+                      </td>
                       <td className={styles.textCell}>{item.newAltText}</td>
                       <td>{item.modelUsed}</td>
-                      <td>{formatDateTime(item.writtenAt, timezone)}</td>
+                      <td>{formatDateTime(item.writtenAt, timezone, locale)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -271,7 +286,7 @@ export default function AppHistoryPage() {
                 disabled={meta.page <= 1}
                 onClick={() => setFilter({ page: meta.page - 1 })}
               >
-                上一页
+                {t("common.previousPage")}
               </button>
               <s-text tone="neutral">{pageInfo}</s-text>
               <button
@@ -280,7 +295,7 @@ export default function AppHistoryPage() {
                 disabled={meta.page >= meta.totalPages}
                 onClick={() => setFilter({ page: meta.page + 1 })}
               >
-                下一页
+                {t("common.nextPage")}
               </button>
             </div>
           </>

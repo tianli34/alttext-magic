@@ -25,6 +25,7 @@ import { useGenerationFlow } from "../hooks/useGenerationFlow";
 import { useSidePanelRail } from "../hooks/useSidePanelRail";
 import { formatRelativeTime } from "../lib/format";
 import { useTimezone } from "../lib/timezone";
+import { useLocale, useT } from "../i18n/provider";
 import { DEFAULT_SCOPE_FLAG_STATE } from "../lib/scope-utils";
 import { extractResponseError, parseJsonResponse } from "../lib/http-error";
 import styles from "../components/dashboard/DashboardAnchor.module.css";
@@ -98,6 +99,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export default function AppDashboardPage() {
   const timezone = useTimezone();
+  const t = useT();
   const loaderData = useLoaderData<typeof loader>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -106,10 +108,10 @@ export default function AppDashboardPage() {
   // 需要确认说明页 → 跳转 onboarding
   if (data.needsNoticeAck) {
     return (
-      <s-page heading="首次扫描">
-        <s-section heading="开始使用">
+      <s-page heading={t("dashboard.firstScanTitle")}>
+        <s-section heading={t("dashboard.getStarted")}>
           <s-stack direction="block" gap="base">
-            <s-paragraph>请先完成首次扫描说明确认。</s-paragraph>
+            <s-paragraph>{t("dashboard.needNoticeAck")}</s-paragraph>
             <div
               onClick={() =>
                 navigate({
@@ -133,9 +135,8 @@ export default function AppDashboardPage() {
                   cursor: "pointer",
                 }}
               >
-                前往确认
-              </button>
-            </div>
+                {t("dashboard.goConfirm")}
+              </button>            </div>
           </s-stack>
         </s-section>
       </s-page>
@@ -151,6 +152,8 @@ export default function AppDashboardPage() {
 
 function DashboardContent() {
   const timezone = useTimezone();
+  const locale = useLocale();
+  const t = useT();
   // [TEMP-DEVTOOLS] 与 loader 同源：生产构建下仅白名单店铺渲染工具面板
   const devToolsEnabled = (
     useLoaderData<typeof loader>() as DashboardLoaderData
@@ -216,12 +219,12 @@ function DashboardContent() {
         return;
       }
       setFetchError(
-        err instanceof Error ? err.message : "加载失败，请刷新页面重试",
+        err instanceof Error ? err.message : t("common.loadFailed"),
       );
     } finally {
       setLoading(false);
     }
-  }, [shopify]);
+  }, [shopify, t]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -272,7 +275,6 @@ function DashboardContent() {
   const handleRescan = useCallback(async () => {
     setRescanning(true);
     setRescanError(null);
-
     // 使用用户已保存的扫描范围，而非默认全选
     const scopeFlags = dashboardData?.scanScopeFlags ?? DEFAULT_SCOPE_FLAG_STATE;
 
@@ -315,10 +317,10 @@ function DashboardContent() {
         setRefreshKey((prev) => prev + 1);
       }
     } catch {
-      setRescanError("网络错误，请稍后重试");
+      setRescanError(t("common.networkError"));
       setRescanning(false);
     }
-  }, [dashboardData, shopify]);
+  }, [dashboardData, shopify, t]);
 
   const handleQuickProcess = useCallback(async () => {
     // 立即弹出准备弹窗（PREFLIGHT_LOADING），候选统计请求在弹窗打开后发起，
@@ -339,7 +341,7 @@ function DashboardContent() {
       }>(response);
       if (result.generationCandidateIds.length === 0 && result.writebackCandidateIds.length === 0) {
         // 停留准备弹窗展示提示，用户可关闭
-        flow.failQuickProcessPrepare("当前没有待生成或待写回的图片");
+        flow.failQuickProcessPrepare(t("dashboard.nothingToProcess"));
         return;
       }
       flow.openQuickProcess(result.generationCandidateIds, result.writebackCandidateIds);
@@ -347,9 +349,11 @@ function DashboardContent() {
         void flow.confirmAndStart();
       }
     } catch (err) {
-      flow.failQuickProcessPrepare(err instanceof Error ? err.message : "一键处理失败，请稍后重试");
+      flow.failQuickProcessPrepare(
+        err instanceof Error ? err.message : t("dashboard.quickProcessFailed"),
+      );
     }
-  }, [flow, shopify]);
+  }, [flow, shopify, t]);
 
   const handleCloseSummary = useCallback(() => {
     flow.closeSummary();
@@ -370,8 +374,8 @@ function DashboardContent() {
   // 加载中骨架屏
   if (loading && !dashboardData) {
     return (
-      <s-page heading="Dashboard">
-        <s-section heading="仪表盘">
+      <s-page heading={t("dashboard.title")}>
+        <s-section heading={t("nav.dashboard")}>
           <s-stack direction="block" gap="base">
             <s-box
               padding="base"
@@ -379,7 +383,7 @@ function DashboardContent() {
               background="subdued"
               borderWidth="base"
             >
-              <s-text tone="neutral">正在加载仪表盘数据…</s-text>
+              <s-text tone="neutral">{t("dashboard.loading")}</s-text>
             </s-box>
           </s-stack>
         </s-section>
@@ -390,8 +394,8 @@ function DashboardContent() {
   // 加载错误
   if (fetchError && !dashboardData) {
     return (
-      <s-page heading="Dashboard">
-        <s-section heading="仪表盘">
+      <s-page heading={t("dashboard.title")}>
+        <s-section heading={t("nav.dashboard")}>
           <s-box
             padding="base"
             borderRadius="base"
@@ -403,8 +407,8 @@ function DashboardContent() {
             onClick={() => setRefreshKey((prev) => prev + 1)}
             style={{ display: "inline-block", cursor: "pointer", marginTop: "0.75rem" }}
           >
-            <s-button variant="secondary" accessibilityLabel="重试">
-              重试
+            <s-button variant="secondary" accessibilityLabel={t("common.retry")}>
+              {t("common.retry")}
             </s-button>
           </div>
         </s-section>
@@ -413,11 +417,11 @@ function DashboardContent() {
   }
 
   return (
-    <s-page heading="Dashboard">
+    <s-page heading={t("dashboard.title")}>
       {/* 测量锚点：撑满仪表盘内容宽度，供浮层计算左侧可用留白；
           仪表盘内容本身不施加让位，左边缘始终保持原位 */}
       <div ref={sidePanelRail.anchorRef} className={styles.anchor}>
-        <s-section heading="仪表盘">
+        <s-section heading={t("nav.dashboard")}>
           <s-stack direction="block" gap="large">
             {/* 扫描状态提示条 */}
             {isScanning && (
@@ -429,8 +433,8 @@ function DashboardContent() {
               >
                 <s-stack direction="inline" gap="small">
                   <s-text tone="info">⏳</s-text>
-                  <s-text>正在扫描…</s-text>
-                  <s-text tone="neutral">数据可能会暂时滞后。</s-text>
+                  <s-text>{t("dashboard.scanning")}</s-text>
+                  <s-text tone="neutral">{t("dashboard.scanLagging")}</s-text>
                   {activeScanJobId && !floatScanJobId && (
                     <div
                       onClick={() => {
@@ -439,8 +443,11 @@ function DashboardContent() {
                       }}
                       style={{ display: "inline-block", cursor: "pointer", marginLeft: "0.5rem" }}
                     >
-                      <s-button variant="secondary" accessibilityLabel="查看进度">
-                        查看进度
+                      <s-button
+                        variant="secondary"
+                        accessibilityLabel={t("dashboard.viewProgress")}
+                      >
+                        {t("dashboard.viewProgress")}
                       </s-button>
                     </div>
                   )}
@@ -461,9 +468,13 @@ function DashboardContent() {
                 <s-button
                   variant="primary"
                   {...(isScanButtonDisabled ? { disabled: true } : {})}
-                  accessibilityLabel="扫描"
+                  accessibilityLabel={t("dashboard.scan")}
                 >
-                  {rescanning ? "正在启动扫描…" : isScanning ? "扫描中…" : "扫描"}
+                  {rescanning
+                    ? t("dashboard.startingScan")
+                    : isScanning
+                      ? t("dashboard.scanningButton")
+                      : t("dashboard.scan")}
                 </s-button>
               </div>
               <div
@@ -477,9 +488,9 @@ function DashboardContent() {
                 <s-button
                   variant="primary"
                   {...(isQuickProcessDisabled ? { disabled: true } : {})}
-                  accessibilityLabel="一键处理待生成和待写回图片"
+                  accessibilityLabel={t("dashboard.quickProcessA11y")}
                 >
-                  一键处理
+                  {t("dashboard.quickProcess")}
                 </s-button>
               </div>
             </s-stack>
@@ -504,9 +515,9 @@ function DashboardContent() {
 
             {/* 上次发布时间 */}
             <s-stack direction="inline" gap="small">
-              <s-text tone="neutral">上次全量扫描：</s-text>
+              <s-text tone="neutral">{t("dashboard.lastFullScan")}</s-text>
               <s-text>
-                {formatRelativeTime(lastPublishedAt, timezone)}
+                {formatRelativeTime(lastPublishedAt, timezone, locale)}
               </s-text>
             </s-stack>
 

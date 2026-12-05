@@ -7,10 +7,12 @@
 import { useLocation } from "react-router";
 import { useBillingSummary } from "../../hooks/useBillingSummary";
 import { buildAppPath } from "../../lib/app-navigation";
+import { useT } from "../../i18n/provider";
 
 export function QuotaSummary() {
   const { data, loading, error } = useBillingSummary();
   const location = useLocation();
+  const t = useT();
 
   if (loading || error || !data) {
     return null;
@@ -18,12 +20,12 @@ export function QuotaSummary() {
 
   return (
     <s-stack direction="inline" gap="small">
-      <s-text tone="neutral">当前额度：</s-text>
+      <s-text tone="neutral">{t("quota.current")}</s-text>
       <s-text>
         <strong>{data.totalRemaining}</strong>
       </s-text>
       <s-link href={buildAppPath("/app/billing", location.search)}>
-        计费详情
+        {t("quota.details")}
       </s-link>
     </s-stack>
   );

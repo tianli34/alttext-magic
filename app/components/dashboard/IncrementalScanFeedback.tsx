@@ -3,6 +3,7 @@
  * Purpose: Dashboard 增量扫描状态反馈卡。
  *          纯展示：折叠态给出一句结论 + 次要计数，展开可看最近 5 条活动明细；
  *          不提供开关、升级引导等操作。未启用增量扫描时不渲染。
+ *          文案全部走 i18n，句中的数字用 CountFragment 单独高亮，保证翻译后语序仍成立。
  */
 import { Fragment, useState, type ReactNode } from "react";
 import type {
@@ -13,70 +14,92 @@ import type {
 } from "../../../shared/incremental-scan.types";
 import { formatRelativeTime, formatTimeOfDay } from "../../lib/format";
 import { useTimezone } from "../../lib/timezone";
+import { useLocale, useT } from "../../i18n/provider";
+import type { Translator } from "../../i18n";
+import type { Locale } from "../../i18n/locales";
+import type { MessageKey } from "../../i18n/messages/zh-CN";
 import styles from "./IncrementalScanFeedback.module.css";
 
 interface IncrementalScanFeedbackProps {
   feedback: IncrementalScanFeedback;
 }
 
-/** 整体状态 → 徽标文案与配色 */
+/** 整体状态 → 徽标文案（i18n key）与配色 */
 const PHASE_META: Record<
   IncrementalScanPhase,
-  { label: string; pillClass: string; dotClass: string }
+  { labelKey: MessageKey; pillClass: string; dotClass: string }
 > = {
   SYNCED: {
-    label: "已同步",
+    labelKey: "incremental.phase.synced",
     pillClass: styles.pillSuccess,
     dotClass: styles.dotSuccess,
   },
   SYNCING: {
-    label: "同步中",
+    labelKey: "incremental.phase.syncing",
     pillClass: styles.pillInfo,
     dotClass: styles.dotInfo,
   },
   PARTIAL_FAILED: {
-    label: "部分失败",
+    labelKey: "incremental.phase.partialFailed",
     pillClass: styles.pillCaution,
     dotClass: styles.dotCaution,
   },
   IDLE: {
-    label: "已开启",
+    labelKey: "incremental.phase.idle",
     pillClass: styles.pillNeutral,
     dotClass: styles.dotNeutral,
   },
 };
 
-/** 单条成果 → 右侧文案与配色 */
+/** 单条成果 → 右侧文案（i18n key）与配色 */
 const OUTCOME_META: Record<
   IncrementalActivityOutcome,
-  { text: (addedImages: number) => string; className: string }
+  { textKey: MessageKey; className: string }
 > = {
   ADDED: {
-    text: (added) => `+${added} 张新图`,
+    textKey: "incremental.outcome.added",
     className: styles.outcomeAdded,
   },
   SYNCED: {
-    text: () => "已同步，无新图",
+    textKey: "incremental.outcome.synced",
     className: styles.outcomeMuted,
   },
   NO_CHANGE: {
-    text: () => "无图片变化",
+    textKey: "incremental.outcome.noChange",
     className: styles.outcomeMuted,
   },
   FAILED: {
-    text: () => "同步失败，待重试",
+    textKey: "incremental.outcome.failed",
     className: styles.outcomeFailed,
   },
   PROCESSING: {
-    text: () => "等待同步",
+    textKey: "incremental.outcome.processing",
     className: styles.outcomeProcessing,
   },
 };
+
+/**
+ * 把「{count} 个商品」这类模板渲染成「<strong>数字</strong> + 其余文字」。
+ * 模板本身不传 count 求值，所以 {count} 占位符会原样保留，用于定位高亮位置；
+ * 这样无论目标语言把数字放在句首还是句尾，高亮都只落在数字上。
+ */
+function CountFragment({ template, count }: { template: string; count: number }) {
+  const [before, after] = template.split("{count}");
+  return (
+    <>
+      {before}
+      <strong>{count}</strong>
+      {after ?? ""}
+    </>
+  );
+}
 
 export function IncrementalScanFeedbackCard({
   feedback,
 }: IncrementalScanFeedbackProps) {
   const timezone = useTimezone();
+  const locale = useLocale();
+  const t = useT();
   const [expanded, setExpanded] = useState(false);
 
   // Free 计划 / 未启用：整块不渲染，避免退化为升级引导
@@ -91,9 +114,9 @@ export function IncrementalScanFeedbackCard({
 
   const subline =
     feedback.phase === "SYNCING"
-      ? "完成后结果会补充到这里"
+      ? t("incremental.subline.syncing")
       : feedback.phase === "IDLE"
-        ? "店铺商品或集合图片变动后，结果会显示在这里"
+        ? t("incremental.subline.idle")
         : null;
 
   return (
@@ -104,31 +127,33 @@ export function IncrementalScanFeedbackCard({
             className={`${styles.dot} ${phaseMeta.dotClass}`}
             aria-hidden="true"
           />
-          <span className={styles.title}>自动增量扫描</span>
+          <span className={styles.title}>{t("incremental.title")}</span>
           <span className={`${styles.pill} ${phaseMeta.pillClass}`}>
-            {phaseMeta.label}
+            {t(phaseMeta.labelKey)}
           </span>
         </div>
         {feedback.lastProcessedAt && (
           <span className={styles.meta}>
-            最近更新 {formatRelativeTime(feedback.lastProcessedAt, timezone)}
+            {t("incremental.updatedAt", {
+              time: formatRelativeTime(feedback.lastProcessedAt, timezone, locale),
+            })}
           </span>
         )}
       </div>
 
-      <p className={styles.sentence}>{renderSentence(feedback)}</p>
+      <p className={styles.sentence}>{renderSentence(feedback, t)}</p>
       {subline && <p className={styles.subline}>{subline}</p>}
 
       {showChips && (
         <div className={styles.footerRow}>
           {feedback.noChangeCount > 0 && (
             <span className={styles.chip}>
-              {feedback.noChangeCount} 次无图片变化
+              {t("incremental.chip.noChange", { count: feedback.noChangeCount })}
             </span>
           )}
           {feedback.failedCount > 0 && (
             <span className={styles.chip}>
-              {feedback.failedCount} 次未完成
+              {t("incremental.chip.failed", { count: feedback.failedCount })}
             </span>
           )}
           {hasRecent && (
@@ -138,7 +163,7 @@ export function IncrementalScanFeedbackCard({
               aria-expanded={expanded}
               onClick={() => setExpanded((prev) => !prev)}
             >
-              {expanded ? "收起" : "展开明细"}
+              {expanded ? t("common.collapse") : t("incremental.expand")}
             </button>
           )}
         </div>
@@ -151,11 +176,13 @@ export function IncrementalScanFeedbackCard({
               key={activity.id}
               activity={activity}
               timezone={timezone}
+              locale={locale}
+              t={t}
             />
           ))}
           <div className={styles.listFooter}>
             <span className={styles.meta}>
-              仅显示最近 {feedback.recent.length} 条
+              {t("incremental.showingRecent", { count: feedback.recent.length })}
             </span>
             <button
               type="button"
@@ -163,7 +190,7 @@ export function IncrementalScanFeedbackCard({
               aria-expanded={expanded}
               onClick={() => setExpanded(false)}
             >
-              收起
+              {t("common.collapse")}
             </button>
           </div>
         </div>
@@ -173,7 +200,10 @@ export function IncrementalScanFeedbackCard({
 }
 
 /** 折叠态主结论句：优先回答「同步了什么、发现了什么」 */
-function renderSentence(feedback: IncrementalScanFeedback): ReactNode {
+function renderSentence(
+  feedback: IncrementalScanFeedback,
+  t: Translator,
+): ReactNode {
   const { windowHours, phase } = feedback;
   const syncedCount =
     feedback.productSyncCount + feedback.collectionSyncCount;
@@ -182,96 +212,106 @@ function renderSentence(feedback: IncrementalScanFeedback): ReactNode {
     const parts: ReactNode[] = [];
     if (feedback.productSyncCount > 0) {
       parts.push(
-        <Fragment key="product">
-          <strong>{feedback.productSyncCount}</strong> 个商品
-        </Fragment>,
+        <CountFragment
+          key="product"
+          template={t("incremental.sentence.productCount")}
+          count={feedback.productSyncCount}
+        />,
       );
     }
     if (feedback.collectionSyncCount > 0) {
       parts.push(
-        <Fragment key="collection">
-          <strong>{feedback.collectionSyncCount}</strong> 个集合
-        </Fragment>,
+        <CountFragment
+          key="collection"
+          template={t("incremental.sentence.collectionCount")}
+          count={feedback.collectionSyncCount}
+        />,
       );
     }
 
     return (
       <>
-        过去 {windowHours} 小时同步了{" "}
+        {t("incremental.sentence.syncedPrefix", { hours: windowHours })}{" "}
         {parts.map((part, index) => (
           <Fragment key={index}>
-            {index > 0 && "、"}
+            {index > 0 && t("incremental.sentence.join")}
             {part}
           </Fragment>
         ))}
-        的更新，
-        {feedback.newImageCount > 0 ? (
-          <>
-            发现 <strong>{feedback.newImageCount}</strong> 张新图片。
-          </>
-        ) : (
-          "未发现新图片。"
-        )}
+        {feedback.newImageCount > 0
+          ? t("incremental.sentence.syncedSuffixNew", {
+              count: feedback.newImageCount,
+            })
+          : t("incremental.sentence.syncedSuffixNone")}
         {feedback.syncingCount > 0 && (
-          <> 另有 {feedback.syncingCount} 个更新进行中。</>
+          <> {t("incremental.sentence.syncingMore", { count: feedback.syncingCount })}</>
         )}
       </>
     );
   }
 
   if (phase === "SYNCING") {
-    return (
-      <>
-        正在同步 <strong>{feedback.syncingCount}</strong> 个更新…
-      </>
-    );
+    return <CountFragment
+      template={t("incremental.sentence.syncing")}
+      count={feedback.syncingCount}
+    />;
   }
 
   if (feedback.noChangeCount > 0) {
     return (
-      <>
-        过去 {windowHours} 小时检查了{" "}
-        <strong>{feedback.noChangeCount}</strong> 次更新，未发现图片变化。
-      </>
+      <CountFragment
+        template={t("incremental.sentence.noChange", { hours: windowHours })}
+        count={feedback.noChangeCount}
+      />
     );
   }
 
   if (feedback.failedCount > 0) {
     return (
-      <>
-        过去 {windowHours} 小时有 <strong>{feedback.failedCount}</strong>{" "}
-        次同步未完成，正在自动重试。
-      </>
+      <CountFragment
+        template={t("incremental.sentence.failed", { hours: windowHours })}
+        count={feedback.failedCount}
+      />
     );
   }
 
-  return "暂无增量记录";
+  return t("incremental.sentence.empty");
 }
 
 /** 单条活动明细 */
 function ActivityRow({
   activity,
   timezone,
+  locale,
+  t,
 }: {
   activity: IncrementalScanActivity;
   timezone: string;
+  locale: Locale;
+  t: Translator;
 }) {
   const outcomeMeta = OUTCOME_META[activity.outcome];
-  const typeLabel = activity.resourceType === "PRODUCT" ? "商品" : "集合";
-  const title =
-    activity.title ?? (activity.resourceType === "PRODUCT" ? "商品更新" : "集合更新");
+  const typeLabel =
+    activity.resourceType === "PRODUCT"
+      ? t("incremental.resource.product")
+      : t("incremental.resource.collection");
+  const fallbackTitle =
+    activity.resourceType === "PRODUCT"
+      ? t("incremental.resourceUpdate.product")
+      : t("incremental.resourceUpdate.collection");
+  const title = activity.title ?? fallbackTitle;
 
   return (
     <div className={styles.activityRow}>
       <span className={styles.time}>
-        {formatTimeOfDay(activity.occurredAt, timezone)}
+        {formatTimeOfDay(activity.occurredAt, timezone, locale)}
       </span>
       <span className={styles.typeTag}>{typeLabel}</span>
       <span className={styles.activityTitle} title={title}>
         {title}
       </span>
       <span className={`${styles.outcome} ${outcomeMeta.className}`}>
-        {outcomeMeta.text(activity.addedImages)}
+        {t(outcomeMeta.textKey, { count: activity.addedImages })}
       </span>
     </div>
   );

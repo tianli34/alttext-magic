@@ -1,7 +1,12 @@
 /**
  * File: app/lib/format.ts
  * Purpose: 前端通用格式化工具函数。
+ *
+ * 全部函数都接受可选的 `locale` 参数（默认取 i18n 的默认语言）：
+ * 日期、数字、相对时间统一由 `Intl` 按该语言输出，不再硬编码中文格式。
  */
+
+import { DEFAULT_LOCALE, type Locale } from "../i18n/locales";
 
 /** 相对时间阈值（毫秒） */
 const MINUTE = 60 * 1000;
@@ -11,17 +16,26 @@ const WEEK = 7 * DAY;
 const MONTH = 30 * DAY;
 const YEAR = 365 * DAY;
 
+/** 按语言创建 RelativeTimeFormat（numeric: auto，让「1 天」显示为「昨天」） */
+function relativeTimeFormatter(locale: Locale): Intl.RelativeTimeFormat {
+  return new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+}
+
 /**
- * 将 ISO 日期字符串格式化为中文相对时间。
- * 如 "3 小时前"、"2 天前"；超过一年则返回日期字符串。
+ * 将 ISO 日期字符串格式化为当前语言的相对时间。
+ * 如中文 "3小时前"、英文 "3 hours ago"；超过一年则返回日期字符串。
  *
- * @param dateStr ISO 8601 日期字符串，null 时返回占位文本
+ * @param dateStr ISO 8601 日期字符串，null 时返回占位文案
  * @param timezone IANA 时区（如 "UTC"）
- * @returns 格式化后的中文相对时间
+ * @param locale 输出语言，默认取 i18n 默认语言
  */
-export function formatRelativeTime(dateStr: string | null, timezone: string): string {
+export function formatRelativeTime(
+  dateStr: string | null,
+  timezone: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   if (!dateStr) {
-    return "暂无数据";
+    return locale === "zh-CN" ? "暂无数据" : "No data";
   }
 
   const date = new Date(dateStr);
@@ -30,40 +44,46 @@ export function formatRelativeTime(dateStr: string | null, timezone: string): st
 
   // 未来时间（时钟偏移），直接返回日期
   if (diff < 0) {
-    return formatDate(dateStr, timezone);
+    return formatDate(dateStr, timezone, locale);
   }
+
+  const formatter = relativeTimeFormatter(locale);
 
   if (diff < MINUTE) {
-    return "刚刚";
+    return formatter.format(0, "second");
   }
   if (diff < HOUR) {
-    return `${Math.floor(diff / MINUTE)} 分钟前`;
+    return formatter.format(-Math.floor(diff / MINUTE), "minute");
   }
   if (diff < DAY) {
-    return `${Math.floor(diff / HOUR)} 小时前`;
+    return formatter.format(-Math.floor(diff / HOUR), "hour");
   }
   if (diff < WEEK) {
-    return `${Math.floor(diff / DAY)} 天前`;
+    return formatter.format(-Math.floor(diff / DAY), "day");
   }
   if (diff < MONTH) {
-    return `${Math.floor(diff / WEEK)} 周前`;
+    return formatter.format(-Math.floor(diff / WEEK), "week");
   }
   if (diff < YEAR) {
-    return `${Math.floor(diff / MONTH)} 个月前`;
+    return formatter.format(-Math.floor(diff / MONTH), "month");
   }
 
-  return formatDate(dateStr, timezone);
+  return formatDate(dateStr, timezone, locale);
 }
 
 /**
- * 将 ISO 日期字符串格式化为可读日期。
+ * 将 ISO 日期字符串格式化为可读日期（YYYY-MM-DD 形态）。
  *
  * @param dateStr ISO 8601 日期字符串
  * @param timezone IANA 时区（如 "UTC"）
- * @returns 格式化后的日期字符串（YYYY-MM-DD）
+ * @param locale 输出语言，默认取 i18n 默认语言
  */
-export function formatDate(dateStr: string, timezone: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
+export function formatDate(
+  dateStr: string,
+  timezone: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
@@ -78,10 +98,14 @@ export function formatDate(dateStr: string, timezone: string): string {
  *
  * @param dateStr ISO 8601 日期字符串
  * @param timezone IANA 时区（如 "UTC"）
- * @returns 格式化后的日期时间字符串（YYYY-MM-DD HH:mm）
+ * @param locale 输出语言，默认取 i18n 默认语言
  */
-export function formatDateTime(dateStr: string, timezone: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
+export function formatDateTime(
+  dateStr: string,
+  timezone: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: timezone,
     year: "numeric",
     month: "2-digit",
@@ -98,10 +122,14 @@ export function formatDateTime(dateStr: string, timezone: string): string {
  *
  * @param dateStr ISO 8601 日期字符串
  * @param timezone IANA 时区（如 "UTC"）
- * @returns 24 小时制时刻字符串
+ * @param locale 输出语言，默认取 i18n 默认语言
  */
-export function formatTimeOfDay(dateStr: string, timezone: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
+export function formatTimeOfDay(
+  dateStr: string,
+  timezone: string,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",
@@ -113,10 +141,10 @@ export function formatTimeOfDay(dateStr: string, timezone: string): string {
  * 将数字格式化为带千分位的字符串。
  *
  * @param value 数值
- * @returns 格式化后的字符串
+ * @param locale 输出语言，默认取 i18n 默认语言
  */
-export function formatNumber(value: number): string {
-  return value.toLocaleString("zh-CN");
+export function formatNumber(value: number, locale: Locale = DEFAULT_LOCALE): string {
+  return value.toLocaleString(locale);
 }
 
 /** 模型完整名称到简短显示名称的映射规则 */

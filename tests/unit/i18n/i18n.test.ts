@@ -1,0 +1,119 @@
+/**
+ * File: tests/unit/i18n/i18n.test.ts
+ * Purpose: i18n 核心纯函数的单元测试（locale 归一、字典回退、占位符插值）。
+ */
+import { describe, expect, it } from "vitest";
+
+import { createTranslator, translate } from "../../../app/i18n";
+import {
+  DEFAULT_LOCALE,
+  resolveLocale,
+  resolveLocaleFromAcceptLanguage,
+  LOCALE_COOKIE,
+} from "../../../app/i18n/locales";
+import { getLocaleFromRequest } from "../../../app/i18n/locale.server";
+
+describe("resolveLocale", () => {
+  it.each([
+    ["zh", "zh-CN"],
+    ["zh-CN", "zh-CN"],
+    ["zh_CN", "zh-CN"],
+    ["zh-Hans", "zh-CN"],
+    ["zh-TW", "zh-CN"],
+    ["ZH-cn", "zh-CN"],
+    ["  zh-CN  ", "zh-CN"],
+  ])("%s → %s", (raw, expected) => {
+    expect(resolveLocale(raw)).toBe(expected);
+  });
+
+  it("未知语言与空值回退到默认语言", () => {
+    expect(resolveLocale("en-US")).toBe(DEFAULT_LOCALE);
+    expect(resolveLocale("fr")).toBe(DEFAULT_LOCALE);
+    expect(resolveLocale(null)).toBe(DEFAULT_LOCALE);
+    expect(resolveLocale(undefined)).toBe(DEFAULT_LOCALE);
+    expect(resolveLocale("")).toBe(DEFAULT_LOCALE);
+  });
+});
+
+describe("resolveLocaleFromAcceptLanguage", () => {
+  it("按 q 值取第一个中文条目", () => {
+    expect(
+      resolveLocaleFromAcceptLanguage("en-US,en;q=0.9,zh-CN;q=0.8"),
+    ).toBe("zh-CN");
+  });
+
+  it("中文权重更高时仍归到 zh-CN", () => {
+    expect(
+      resolveLocaleFromAcceptLanguage("en;q=0.5,zh-TW;q=0.9"),
+    ).toBe("zh-CN");
+  });
+
+  it("无中文条目或空头时回退默认", () => {
+    expect(resolveLocaleFromAcceptLanguage("en-US,en;q=0.9")).toBe(DEFAULT_LOCALE);
+    expect(resolveLocaleFromAcceptLanguage(null)).toBe(DEFAULT_LOCALE);
+  });
+});
+
+describe("translate", () => {
+  it("命中字典", () => {
+    expect(translate("zh-CN", "nav.dashboard")).toBe("仪表盘");
+  });
+
+  it("支持 {var} 插值", () => {
+    expect(translate("zh-CN", "pie.sliceTitle", { label: "待生成", count: 3, percent: 30 })).toBe(
+      "待生成：3 张（30%）",
+    );
+  });
+
+  it("未传的占位符原样保留，便于排查漏传", () => {
+    expect(translate("zh-CN", "pie.sliceTitle", { label: "待生成" })).toBe(
+      "待生成：{count} 张（{percent}%）",
+    );
+  });
+
+  it("createTranslator 绑定语言", () => {
+    const t = createTranslator("zh-CN");
+    expect(t("common.retry")).toBe("重试");
+  });
+});
+
+describe("getLocaleFromRequest", () => {
+  const makeRequest = (url: string, headers: Record<string, string> = {}) =>
+    new Request(url, { headers });
+
+  it("URL 的 locale 参数优先", () => {
+    expect(
+      getLocaleFromRequest(
+        makeRequest(`https://example.com/app?locale=zh-CN`, {
+          Cookie: `${LOCALE_COOKIE}=zh-CN`,
+          "Accept-Language": "en-US",
+        }),
+      ),
+    ).toBe("zh-CN");
+  });
+
+  it("没有 locale 参数时读 cookie", () => {
+    expect(
+      getLocaleFromRequest(
+        makeRequest("https://example.com/app", {
+          Cookie: `foo=bar; ${LOCALE_COOKIE}=zh-CN`,
+          "Accept-Language": "en-US",
+        }),
+      ),
+    ).toBe("zh-CN");
+  });
+
+  it("都没有时读 Accept-Language", () => {
+    expect(
+      getLocaleFromRequest(
+        makeRequest("https://example.com/app", { "Accept-Language": "zh-CN,zh;q=0.9" }),
+      ),
+    ).toBe("zh-CN");
+  });
+
+  it("全都没有时回退默认语言", () => {
+    expect(getLocaleFromRequest(makeRequest("https://example.com/app"))).toBe(
+      DEFAULT_LOCALE,
+    );
+  });
+});

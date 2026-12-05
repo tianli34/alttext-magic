@@ -1,8 +1,21 @@
-import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLoaderData } from "react-router";
+
+import type { LoaderFunctionArgs } from "react-router";
+import { getLocaleFromRequest } from "./i18n/locale.server";
+
+/**
+ * 根 loader：只解析当前语言，供 <html lang> 使用（读屏软件与断词依赖它）。
+ * 不查库、不发请求，成本可忽略。
+ */
+export const loader = ({ request }: LoaderFunctionArgs) => ({
+  locale: getLocaleFromRequest(request),
+});
 
 export default function App() {
+  const { locale } = useLoaderData<typeof loader>();
+
   return (
-    <html lang="en">
+    <html lang={locale}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
