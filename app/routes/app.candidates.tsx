@@ -125,7 +125,7 @@ const STATUS_LABELS: Record<CandidateStatus, string> = {
   DECORATIVE_SKIPPED: "Decorative",
   GENERATION_FAILED_RETRYABLE: "Generation failed",
   GENERATED: "Generated",
-  GENERATING: "生成中",
+  GENERATING: "Generating",
   WRITEBACK_FAILED_RETRYABLE: "Writeback failed",
   WRITEBACK_FAILED_PERMANENT: "Writeback failed (re-auth required)",
   WRITTEN: "Written",
