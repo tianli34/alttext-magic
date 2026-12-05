@@ -133,6 +133,12 @@ const STATUS_LABELS: Record<CandidateStatus, string> = {
 /** 距列表末尾还剩多少个条目时就开始加载下一页（提前触发，不等滚到底） */
 const PREFETCH_ITEMS = 11;
 
+/**
+ * 单行步长（行高 + 行间距）的兜底估计值，仅在首次渲染、还没测量到真实
+ * 行高时用于换算预加载距离；真实值由下方 effect 按列表实际高度算出。
+ */
+const DEFAULT_ROW_STEP_PX = 140;
+
 /** 可选中的候选状态（用于生成 Alt Text） */
 const SELECTABLE_STATUSES: ReadonlySet<CandidateStatus> = new Set([
   "PENDING",
@@ -502,15 +508,35 @@ export default function AppCandidatesPage() {
   );
 
   /* ---- 无限滚动（瀑布流） ---- */
-  // 列表容器：用于按条目数提前触发加载（距末尾剩 PREFETCH_ITEMS 个条目即加载）。
+  // 列表容器：仅用于测量单行步长，把「距底部 N 个条目」换算成像素。
   const listRef = useRef<HTMLDivElement | null>(null);
+  const [prefetchMarginPx, setPrefetchMarginPx] = useState(
+    PREFETCH_ITEMS * DEFAULT_ROW_STEP_PX,
+  );
+
+  // 用实测行高换算预加载距离：列表高度 = n 行 + (n-1) 个 gap，
+  // 故单行步长（行高 + gap）= (列表高度 + gap) / n。
+  // 不用固定的像素值，是因为行高会随缩略图、展开的影响范围面板变化。
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || items.length === 0) return;
+
+    const gap = Number.parseFloat(getComputedStyle(list).rowGap) || 0;
+    const height = list.getBoundingClientRect().height;
+    const measured = (height + gap) / items.length;
+
+    // 夹在合理区间内，避免测量异常（列表未布局、被隐藏）时算出离谱的提前量。
+    if (!Number.isFinite(measured)) return;
+    const step = Math.min(Math.max(measured, 60), 400);
+
+    setPrefetchMarginPx(Math.round(step * PREFETCH_ITEMS));
+  }, [items.length]);
+
   const sentinelRef = useInfiniteScroll({
     hasMore: nextCursor !== null,
     loading: loadingMore,
     onLoadMore: handleLoadMore,
-    containerRef: listRef,
-    itemCount: items.length,
-    prefetchItems: PREFETCH_ITEMS,
+    rootMargin: `0px 0px ${prefetchMarginPx}px 0px`,
   });
 
   /* ---- 生成流程触发 ---- */
@@ -859,11 +885,15 @@ export default function AppCandidatesPage() {
               })}
             </div>
 
-            {/* 瀑布流哨兵 —— 兜底：快速拖到底部时仍能触发加载（提前量由 hook 的条目锚点负责） */}
+            {/* 瀑布流哨兵 —— 进入「视口 + rootMargin 提前量」即自动加载更多。
+                data-* 仅用于排查：DevTools 里可读出当前生效的条目数与像素提前量。 */}
             {nextCursor && (
-              <div ref={sentinelRef} className={styles.loadMore}>
-                {loadingMore && <s-text tone="neutral">正在加载更多…</s-text>}
-              </div>
+              <div
+                ref={sentinelRef}
+                className={styles.loadMore}
+                data-prefetch-items={PREFETCH_ITEMS}
+                data-prefetch-margin={prefetchMarginPx}
+              />
             )}
           </s-stack>
         )}
@@ -891,6 +921,14 @@ export default function AppCandidatesPage() {
       onCancel={flow.cancel}
       onCloseSummary={handleCloseSummary}
     />
+
+    {/* 加载更多提示：固定在视口底部。预加载发生在离底部还有 N 个条目时，
+        提示若留在列表末尾就永远看不见，等于没有反馈。 */}
+    {loadingMore && (
+      <div className={styles.loadingPill} role="status">
+        <s-text tone="neutral">正在加载更多…</s-text>
+      </div>
+    )}
 
     {/* 错误 Toast */}
     {toast.visible && (
