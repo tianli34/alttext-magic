@@ -12,7 +12,7 @@ import { checkIncrementalEnabled } from "../../server/services/gates/planGate";
 import { checkScopeForTopic } from "../../server/services/gates/scopeGate";
 import { checkFingerprintChange } from "../../server/services/gates/fingerprintGate";
 import { getOfflineAdminByShopId } from "../../server/shopify/offline-admin.server";
-import { getProductMedia } from "../../server/shopify/queries/getProductMedia";
+import { getProductMediaSnapshot } from "../../server/shopify/queries/getProductMedia";
 import { computeProductFingerprint } from "../../server/modules/fingerprint/imageFingerprint";
 import { convergeProduct } from "../../server/modules/scan/productConvergence";
 import {
@@ -90,11 +90,12 @@ export async function processContinuousScanProductJob(
     // 5. 通过官方 unauthenticated.admin 链路获取 Offline Session（含自动续期）
     const { session } = await getOfflineAdminByShopId(shopId);
 
-    // 6. 调用 8-D1 API 读取当前 product media
-    const mediaImages = await getProductMedia({
+    // 6. 调用 8-D1 API 读取当前 product media，并同批带回商品 title/handle
+    const snapshot = await getProductMediaSnapshot({
       session,
       shopifyGid: productId,
     });
+    const mediaImages = snapshot.media;
 
     // 7. 计算图片指纹并转换输入格式 (8-A3)
     const mediaInput = mediaImages.map((m) => ({
@@ -142,10 +143,14 @@ export async function processContinuousScanProductJob(
       addedImageCount = mediaIds.length - existingTargets.length;
 
       // 级联同步写入已发布层（不触碰任何待发布草稿状态）
+      // 必须带上商品 title/handle：否则新建商品的 alt_target.display_title /
+      // display_handle 会写 null，候选列表只能展示「未命名资源」。
       await convergeProduct(tx, {
         shopId,
         productId,
         mediaImages,
+        productTitle: snapshot.product.title,
+        productHandle: snapshot.product.handle,
       });
 
       // 覆盖/插入指纹记录

@@ -132,7 +132,11 @@ export async function convergeProduct(
         currentAltEmpty: image.alt === null || image.alt === "",
         lastPublishedScanJobId: scanJobId,
         lastSeenAt: now,
-        presentStatus: PresentStatus.PRESENT
+        presentStatus: PresentStatus.PRESENT,
+        // 仅在本次拿到非空元数据时回填：商品标题可改，但绝不能用 null 覆盖已有值
+        // （历史行可能由仅含文件的扫描建入，title/handle 为 null）
+        ...(title !== null ? { displayTitle: title } : {}),
+        ...(handle !== null ? { displayHandle: handle } : {})
       },
       select: {
         id: true
@@ -176,13 +180,14 @@ export async function convergeProduct(
         presentStatus: PresentStatus.PRESENT
       },
       update: {
-        title,
-        handle,
         positionIndex,
         lastPublishedScanJobId: scanJobId,
         lastSeenAt: now,
         lastSeenScanJobId: scanJobId,
-        presentStatus: PresentStatus.PRESENT
+        presentStatus: PresentStatus.PRESENT,
+        // 同上：非空才回填，避免把 image_usage 里已有的标题/句柄刷成 null
+        ...(title !== null ? { title } : {}),
+        ...(handle !== null ? { handle } : {})
       }
     });
     result.publishedUsageCount += 1;
