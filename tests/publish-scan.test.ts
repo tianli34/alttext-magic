@@ -9,7 +9,7 @@ config();
 
 async function run(): Promise<void> {
   const [
-    { computeNextCandidateState, resolveFileAltPresentStatus, shouldDeactivateMarkOnAltFilled },
+    { computeNextCandidateState, resolveFileAltPresentStatus, shouldDeactivateMarkOnAltFilled, shouldDiscardWrittenDraft },
     {
       executePublishScan,
       resetPublishFlowDependenciesForTests,
@@ -154,6 +154,7 @@ async function run(): Promise<void> {
           status: "WRITEBACK_FAILED_RETRYABLE",
           draft: {
             expiresAt: new Date("2026-04-28T13:00:00.000Z"),
+            finalText: null,
           },
         },
       },
@@ -189,6 +190,92 @@ async function run(): Promise<void> {
       missingReason: "EMPTY",
     },
     "无有效 draft 时，应保留 GENERATION_FAILED_RETRYABLE",
+  );
+
+  // 商家把线上 Alt 删掉后：已写回的草稿（finalText 非空）必须作废，候选打回待生成；
+  // 只改状态不删草稿会被下一次收敛翻回 GENERATED，故收敛侧还需删草稿（见 shouldDiscardWrittenDraft）。
+  assert.deepEqual(
+    computeNextCandidateState({
+      now,
+      target: {
+        id: "target-6",
+        altPlane: "FILE_ALT",
+        writeTargetId: "gid://shopify/MediaImage/6",
+        displayTitle: null,
+        displayHandle: null,
+        currentAltEmpty: true,
+        presentStatus: "PRESENT",
+        decorativeMark: null,
+        altCandidate: {
+          id: "candidate-6",
+          status: "WRITTEN",
+          draft: {
+            expiresAt: new Date("2026-05-28T13:00:00.000Z"),
+            finalText: "已写回的文本",
+          },
+        },
+      },
+    }),
+    {
+      status: "INITIAL",
+      missingReason: "EMPTY",
+    },
+    "已写回过的草稿 + 线上 Alt 被清空 → 应收敛为 INITIAL（待重新生成）",
+  );
+
+  assert.equal(
+    shouldDiscardWrittenDraft({
+      currentAltEmpty: true,
+      decorativeMark: null,
+      altCandidate: {
+        id: "candidate-6",
+        draft: { finalText: "已写回的文本" },
+      },
+    }),
+    true,
+    "已写回过的草稿 + alt 空 → 需要删草稿，否则状态会被翻回 GENERATED",
+  );
+
+  assert.deepEqual(
+    computeNextCandidateState({
+      now,
+      target: {
+        id: "target-7",
+        altPlane: "FILE_ALT",
+        writeTargetId: "gid://shopify/MediaImage/7",
+        displayTitle: null,
+        displayHandle: null,
+        currentAltEmpty: true,
+        presentStatus: "PRESENT",
+        decorativeMark: null,
+        altCandidate: {
+          id: "candidate-7",
+          status: "GENERATED",
+          draft: {
+            expiresAt: new Date("2026-05-28T13:00:00.000Z"),
+            finalText: null,
+          },
+        },
+      },
+    }),
+    {
+      status: "GENERATED",
+      missingReason: null,
+    },
+    "从未写回过的草稿仍是待写回，必须保持 GENERATED",
+  );
+
+  assert.equal(
+    shouldDiscardWrittenDraft({
+      currentAltEmpty: false,
+      decorativeMark: null,
+      altCandidate: {
+        id: "candidate-7",
+        draft: { finalText: "已写回的文本" },
+      },
+    }),
+    false,
+    "线上 Alt 非空时不得作废草稿",
   );
 
   {

@@ -32,6 +32,7 @@ import {
 import {
   computeNextCandidateState,
   shouldDeactivateMarkOnAltFilled,
+  shouldDiscardWrittenDraft,
 } from "./catalog/publish.service";
 import type { ImpactedTargetSummary } from "./catalog/publish.service";
 import { createLogger } from "../../utils/logger";
@@ -156,6 +157,27 @@ export async function recomputeCandidatesAndProjectionsBatch(
     });
 
   await updateAltCandidateRows(tx, candidateUpdates, scanJobId, now);
+
+  // ── 4.5 作废「已写回、但线上 Alt 被商家清空」的草稿 ──
+  // 这些候选在上面已被推导为 INITIAL；草稿如果留着，下一次收敛会翻回 GENERATED。
+  const candidateIdsToDiscard = targets
+    .filter((target) => shouldDiscardWrittenDraft(target))
+    .map((target) => target.altCandidate?.id)
+    .filter((id): id is string => typeof id === "string");
+
+  if (candidateIdsToDiscard.length > 0) {
+    const discarded = await tx.altDraft.deleteMany({
+      where: { shopId, altCandidateId: { in: candidateIdsToDiscard } },
+    });
+    logger.info(
+      {
+        shopId,
+        count: discarded.count,
+        altCandidateIds: candidateIdsToDiscard,
+      },
+      "scan.written-alt-cleared",
+    );
+  }
 
   // ── 5. 回读 candidate id（新建行未带回主键，投影需要它） ──
   const candidateRows = await tx.altCandidate.findMany({

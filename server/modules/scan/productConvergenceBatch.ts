@@ -58,7 +58,7 @@ interface BatchTargetSummary {
   altCandidate: {
     id: string;
     status: AltCandidateStatus;
-    draft: { expiresAt: Date } | null;
+    draft: { expiresAt: Date; finalText: string | null } | null;
   } | null;
 }
 
@@ -407,7 +407,7 @@ export async function convergeProductsBatch(
       presentStatus: true,
       decorativeMark: { select: { isActive: true } },
       altCandidate: {
-        select: { id: true, status: true, draft: { select: { expiresAt: true } } },
+        select: { id: true, status: true, draft: { select: { expiresAt: true, finalText: true } } },
       },
     },
   })) as BatchTargetSummary[];

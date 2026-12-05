@@ -117,7 +117,11 @@ export async function convergeCollectionsBatch(
       presentStatus: true,
       decorativeMark: { select: { isActive: true } },
       altCandidate: {
-        select: { id: true, status: true, draft: { select: { expiresAt: true } } },
+        select: {
+          id: true,
+          status: true,
+          draft: { select: { expiresAt: true, finalText: true } },
+        },
       },
     },
   })) as ImpactedTargetSummary[];

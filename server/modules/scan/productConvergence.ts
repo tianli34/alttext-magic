@@ -12,8 +12,12 @@ import {
 import {
   computeNextCandidateState,
   deactivateMarkIfAltFilled,
-  rebuildTargetProjections
+  rebuildTargetProjections,
+  shouldDiscardWrittenDraft
 } from "./catalog/publish.service";
+import { createLogger } from "../../utils/logger";
+
+const logger = createLogger({ module: "product-convergence" });
 
 export interface ConvergeMediaImage {
   id: string; // mediaImageId (媒体图片标识)，对应 Shopify 的 gid://shopify/MediaImage/xxxx，也是 alt_target.writeTargetId
@@ -314,7 +318,8 @@ export async function convergeProduct(
           status: true,
           draft: {
             select: {
-              expiresAt: true
+              expiresAt: true,
+              finalText: true
             }
           }
         }
@@ -361,6 +366,26 @@ export async function convergeProduct(
     });
     candidateByTargetId.set(target.id, candidate.id);
     result.candidateCount += 1;
+
+    // 商家清空了线上 Alt（草稿已写回过）：作废该草稿，让候选稳定停在 INITIAL。
+    // 不删草稿的话，下一次收敛会因 hasActiveDraft 再次推导为 GENERATED。
+    if (shouldDiscardWrittenDraft(target)) {
+      const discarded = await tx.altDraft.deleteMany({
+        where: {
+          shopId: input.shopId,
+          altCandidateId: candidate.id
+        }
+      });
+      logger.info(
+        {
+          shopId: input.shopId,
+          altTargetId: target.id,
+          altCandidateId: candidate.id,
+          discarded: discarded.count
+        },
+        "convergence.written-alt-cleared"
+      );
+    }
   }
 
   // 8. 重建 candidate_group_projection (重建候选人组投影)

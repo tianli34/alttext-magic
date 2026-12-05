@@ -12,7 +12,11 @@ import {
   computeNextCandidateState,
   deactivateMarkIfAltFilled,
   rebuildTargetProjections,
+  shouldDiscardWrittenDraft,
 } from "./catalog/publish.service";
+import { createLogger } from "../../utils/logger";
+
+const logger = createLogger({ module: "collection-convergence" });
 
 // ============================================================
 // 类型定义
@@ -182,6 +186,7 @@ export async function convergeCollection(
           draft: {
             select: {
               expiresAt: true,
+              finalText: true,
             },
           },
         },
@@ -227,6 +232,26 @@ export async function convergeCollection(
   });
 
   result.candidateCount = 1;
+
+  // 商家清空了线上 Alt（草稿已写回过）：作废该草稿，让候选稳定停在 INITIAL。
+  // 不删草稿的话，下一次收敛会因 hasActiveDraft 再次推导为 GENERATED。
+  if (shouldDiscardWrittenDraft(altTarget)) {
+    const discarded = await tx.altDraft.deleteMany({
+      where: {
+        shopId: input.shopId,
+        altCandidateId: candidate.id,
+      },
+    });
+    logger.info(
+      {
+        shopId: input.shopId,
+        altTargetId: altTarget.id,
+        altCandidateId: candidate.id,
+        discarded: discarded.count,
+      },
+      "convergence.written-alt-cleared"
+    );
+  }
 
   // 6. 重建 candidate_group_projection (重建候选人组投影)
   //    Collection 没有 ImageUsage 记录，传入空的 presentUsages (存在的引用数组)

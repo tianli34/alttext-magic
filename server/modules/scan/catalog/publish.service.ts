@@ -163,7 +163,8 @@ export interface ImpactedTargetSummary {
   altCandidate: {
     id: string;
     status: AltCandidateStatus;
-    draft: { expiresAt: Date } | null;
+    /** finalText 仅在本应用写回成功时落库，是「这份草稿已写回过」的唯一凭据 */
+    draft: { expiresAt: Date; finalText: string | null } | null;
   } | null;
 }
 
@@ -886,6 +887,7 @@ async function recomputeCandidateAndProjectionChunk(
           draft: {
             select: {
               expiresAt: true,
+              finalText: true,
             },
           },
         },
@@ -979,6 +981,36 @@ async function sweepAbsentTargets(
   return absentIds;
 }
 
+/**
+ * 判定「商家已清空线上 Alt，而本地草稿已经写回过」——需要作废草稿、把候选打回待生成。
+ *
+ * 依据：alt_draft.final_text 只在写回成功时落库（worker/processors/writeback.processor.ts
+ * 的 markWritten），重新生成时被重置为 null（generate-alt.processor.ts 的 upsert）。
+ * 因此 `finalText !== null` 是「这份文本已经写到线上过」的可靠凭据；此时 alt 变空，
+ * 只可能是商家在 Shopify 后台删除/清空了它。
+ *
+ * 返回 true 时调用方必须：写候选状态 INITIAL + 删除该草稿。只改状态不删草稿会立刻
+ * 被下一次收敛翻回 GENERATED（computeNextCandidateState 的 hasActiveDraft 分支）。
+ *
+ * 纯函数，便于单测。
+ */
+export function shouldDiscardWrittenDraft(target: {
+  currentAltEmpty: boolean;
+  decorativeMark: { isActive: boolean } | null;
+  altCandidate: {
+    id: string;
+    draft: { finalText: string | null } | null;
+  } | null;
+}): boolean {
+  if (!target.currentAltEmpty) {
+    return false;
+  }
+  if (target.decorativeMark?.isActive === true) {
+    return false;
+  }
+  return target.altCandidate?.draft?.finalText != null;
+}
+
 export function computeNextCandidateState(input: {
   target: ImpactedTargetSummary;
   now: Date;
@@ -1011,6 +1043,16 @@ export function computeNextCandidateState(input: {
     input.target.altCandidate?.draft !== null &&
     input.target.altCandidate?.draft !== undefined &&
     input.target.altCandidate.draft.expiresAt.getTime() > input.now.getTime();
+
+  // 线上 Alt 被商家清空、而草稿已经写回过（finalText 非空）时，走 INITIAL 而不是 GENERATED：
+  // 这份文本不是「待写回」，而是「已被丢弃」。调用方必须在同一事务内删除该草稿，
+  // 否则下一次收敛仍会命中 hasActiveDraft 把状态翻回 GENERATED。
+  if (shouldDiscardWrittenDraft(input.target)) {
+    return {
+      status: "INITIAL",
+      missingReason: "EMPTY",
+    };
+  }
 
   if (hasActiveDraft) {
     return {
