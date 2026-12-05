@@ -205,6 +205,77 @@ export const zhCN = {
   "candidates.usage.type.ARTICLE": "文章",
   "candidates.loadingMore": "正在加载更多…",
 
+  /* ---------------- 生成流程：公共 ---------------- */
+  "flow.connected": "已连接",
+  "flow.connecting": "连接中…",
+  "flow.progressCount": "已完成 {done} / {total}",
+
+  /* ---------------- 生成流程：启动 / 准备弹窗 ---------------- */
+  "flow.starting.title": "正在启动生成…",
+  "flow.starting.hint": "正在准备生成任务，请稍候。",
+  "flow.quickProcess.title": "一键处理",
+  "flow.quickProcess.counting": "正在统计待处理图片…",
+
+  /* ---------------- 生成流程：确认弹窗 ---------------- */
+  "flow.confirm.generateHeading": "确认生成 Alt Text",
+  "flow.confirm.writebackHeading": "确认重试写回",
+  "flow.confirm.writebackOnlyBody":
+    "即将为 **{count}** 张已生成的图片重试写回 Alt Text，不消耗额度。",
+  "flow.confirm.generateBody": "即将为 **{count}** 张图片生成 Alt Text，预计消耗 **{count}** 额度。",
+  "flow.confirm.extraWriteback": "另有 **{count}** 张已生成的图片将同时重试写回，不额外消耗额度。",
+  "flow.confirm.checkingQuota": "正在检查额度…",
+  "flow.confirm.currentQuota": "当前额度：**{remaining}**",
+  "flow.confirm.insufficientHeading": "余额不足",
+  "flow.confirm.insufficientBody":
+    "当前余额 **{remaining}**，生成所选 **{count}** 张图片需要更多额度。",
+  "flow.confirm.upgrade": "升级套餐",
+  "flow.confirm.upgradeHint": "升级到更高档套餐可立即提升可用额度。",
+  "flow.confirm.actionGenerate": "生成",
+  "flow.confirm.actionRetryWriteback": "重试写回",
+
+  /* ---------------- 生成流程：生成进度 ---------------- */
+  "flow.generating.title": "正在生成 Alt Text…",
+  "flow.generating.failed": "{count} 张图片生成失败",
+  "flow.generating.skipped": "{count} 张图片已跳过（已有 Alt Text）",
+  "flow.generating.hint": "AI 正在为每张图片生成 Alt Text，请勿关闭此页面。",
+
+  /* ---------------- 生成流程：写回进度 ---------------- */
+  "flow.writeback.title": "正在自动写回 Alt Text…",
+  "flow.writeback.alignedBadge": "✓ 对齐已应用",
+  "flow.writeback.success": "{count} 张图片写回成功",
+  "flow.writeback.failed": "{count} 张图片写回失败",
+  "flow.writeback.skipped": "{count} 张图片已跳过（已有 Alt Text）",
+  "flow.writeback.hint": "正在将生成的 Alt Text 写回 Shopify，请勿关闭此页面。",
+
+  /* ---------------- 生成流程：完成汇总 ---------------- */
+  "flow.summary.generationDone": "生成完成！",
+  "flow.summary.writebackDone": "写回完成！",
+  "flow.summary.generationEnded": "生成已结束",
+  "flow.summary.writebackEnded": "写回已结束",
+  "flow.summary.generationResult": "生成结果",
+  "flow.summary.countAlignedBadge": "✓ 计数对齐已应用",
+  "flow.summary.stat.succeeded": "成功",
+  "flow.summary.stat.skipped": "跳过（已有 Alt）",
+  "flow.summary.stat.failed": "失败",
+  "flow.summary.stat.writebackSuccess": "写回成功",
+  "flow.summary.stat.writebackFailed": "写回失败",
+  "flow.summary.countUnknown":
+    "生成阶段计数未能取得（{placeholder}），请以候选列表与写回历史为准。",
+  "flow.summary.writebackResult": "自动写回结果",
+  "flow.summary.writebackNotStarted":
+    "自动写回未能启动（{error}），已生成的草稿保留，稍后可重新生成或查看历史。",
+  "flow.summary.noWritebackNeeded": "本次无成功生成项，无需写回。",
+  "flow.summary.retryHint": "生成失败的图片可返回候选列表重新选择生成。",
+  "flow.summary.historyHint": "写回失败明细请前往写回历史查看。",
+  "flow.summary.backToCandidates": "返回候选列表",
+  "flow.summary.viewHistory": "查看写回历史",
+
+  /* ---------------- 生成流程：请求错误 ---------------- */
+  "flow.preflightFailed": "额度检查失败",
+  "flow.nothingToProcess": "当前没有可处理的图片",
+  "flow.startFailed": "启动生成失败",
+  "flow.startFailedWithStatus": "启动生成失败 ({status})",
+
   /* ---------------- 设置 ---------------- */
   "settings.title": "设置",
   "settings.loading": "正在加载设置…",

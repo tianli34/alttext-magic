@@ -31,6 +31,7 @@ import {
   extractResponseError,
   parseJsonResponse,
 } from "../lib/http-error";
+import { useT } from "../i18n/provider";
 
 // ============================================================================
 // 进行中生成批次的本地持久化（用于刷新/路由跳转后的断点恢复）
@@ -246,6 +247,7 @@ interface UseGenerationFlowReturn {
 
 export function useGenerationFlow(): UseGenerationFlowReturn {
   const shopify = useAppBridge();
+  const t = useT();
   const [phase, setPhase] = useState<GenerationFlowPhase>("IDLE");
   const [preflightResult, setPreflightResult] = useState<PreflightResult | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
@@ -487,12 +489,12 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
       setPreflightResult(preflightData);
       return preflightData;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Preflight 检查失败");
+      setError(err instanceof Error ? err.message : t("flow.preflightFailed"));
       return null;
     } finally {
       setPreflightLoading(false);
     }
-  }, [shopify]);
+  }, [shopify, t]);
 
   // ---- 打开一键处理准备弹窗（立即弹出，候选统计请求由调用方随后发起）----
   const openQuickProcessPrepare = useCallback(() => {
@@ -552,7 +554,7 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
 
       if (candidateIdsRef.current.length === 0) {
         if (!startedWritebackBatchId) {
-          setError("当前没有可处理的图片");
+          setError(t("flow.nothingToProcess"));
           setPhase("IDLE");
           return;
         }
@@ -591,7 +593,7 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
           return;
         }
 
-        const detail = body.message ? `${body.error}${body.code ? ` (${body.code})` : ""}: ${body.message}` : (body.error ?? `启动生成失败 (${response.status})`);
+        const detail = body.message ? `${body.error}${body.code ? ` (${body.code})` : ""}: ${body.message}` : (body.error ?? t("flow.startFailedWithStatus", { status: response.status }));
         throw new Error(detail);
       }
 
@@ -602,10 +604,10 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
       persistGeneration(data.batchId, data.totalCount);
       setPhase("GENERATING");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "启动生成失败");
+      setError(err instanceof Error ? err.message : t("flow.startFailed"));
       setPhase("CONFIRMING");
     }
-  }, [shopify]);
+  }, [shopify, t]);
 
   // ---- Cancel ----
   // 从 WRITEBACK 取消仅关闭前端展示，服务端自动写回继续执行（结果可在历史页查看）。

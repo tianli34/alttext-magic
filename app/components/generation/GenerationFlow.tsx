@@ -23,6 +23,8 @@ import type { GenerationProgressData } from "../../hooks/useGenerationSSE";
 import type { WritebackProgressData } from "../../hooks/useWritebackSSE";
 import type { WritebackTruthDebugEvent } from "../../hooks/useWritebackTruthDebug";
 import { TruthCheckDebugModal } from "./TruthCheckDebugModal";
+import { useT } from "../../i18n/provider";
+import { RichMessage } from "../../i18n/rich-text";
 
 // ============================================================================
 // 类型定义
@@ -107,6 +109,8 @@ export function GenerationFlow({
   onCancel,
   onCloseSummary,
 }: GenerationFlowProps) {
+  const t = useT();
+
   if (phase === "IDLE") {
     return null;
   }
@@ -133,8 +137,8 @@ export function GenerationFlow({
     return (
       <SidePanel width={sidePanelWidth} panelRef={sidePanelRef}>
         <s-stack direction="block" gap="base">
-          <s-heading>正在启动生成…</s-heading>
-          <s-text tone="neutral">正在准备生成任务，请稍候。</s-text>
+          <s-heading>{t("flow.starting.title")}</s-heading>
+          <s-text tone="neutral">{t("flow.starting.hint")}</s-text>
         </s-stack>
       </SidePanel>
     );
@@ -175,7 +179,6 @@ export function GenerationFlow({
     return (
       <SummaryModal
         summary={summary}
-        totalCount={totalCount}
         onClose={onCloseSummary}
       />
     );
@@ -220,14 +223,16 @@ interface QuickProcessPrepareModalProps {
 }
 
 function QuickProcessPrepareModal({ error, onCancel }: QuickProcessPrepareModalProps) {
+  const t = useT();
+
   // 统计进行中不提供关闭入口：避免关闭后请求返回再次拉起弹窗造成状态混乱
   if (!error) {
     return (
       <div className={styles.overlay}>
         <div className={styles.modal}>
           <s-stack direction="block" gap="base">
-            <s-heading>一键处理</s-heading>
-            <s-text tone="neutral">正在统计待处理图片…</s-text>
+            <s-heading>{t("flow.quickProcess.title")}</s-heading>
+            <s-text tone="neutral">{t("flow.quickProcess.counting")}</s-text>
           </s-stack>
         </div>
       </div>
@@ -238,14 +243,14 @@ function QuickProcessPrepareModal({ error, onCancel }: QuickProcessPrepareModalP
     <div className={styles.overlay} onClick={onCancel}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <s-stack direction="block" gap="base">
-          <s-heading>一键处理</s-heading>
+          <s-heading>{t("flow.quickProcess.title")}</s-heading>
           <s-box padding="base" borderRadius="base" background="strong">
             <s-text tone="critical">{error}</s-text>
           </s-box>
           <div className={styles.actions}>
             <div onClick={onCancel} style={{ display: "inline-block", cursor: "pointer" }}>
-              <s-button variant="secondary" accessibilityLabel="关闭">
-                关闭
+              <s-button variant="secondary" accessibilityLabel={t("common.close")}>
+                {t("common.close")}
               </s-button>
             </div>
           </div>
@@ -278,6 +283,7 @@ function ConfirmModal({
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  const t = useT();
   const location = useLocation();
   const navigate = useNavigate();
   const enough = preflightResult?.enough ?? false;
@@ -298,25 +304,36 @@ function ConfirmModal({
     <div className={styles.overlay} onClick={onCancel}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <s-stack direction="block" gap="base">
-          <s-heading>{isWritebackOnly ? "确认重试写回" : "确认生成 Alt Text"}</s-heading>
+          <s-heading>
+            {isWritebackOnly
+              ? t("flow.confirm.writebackHeading")
+              : t("flow.confirm.generateHeading")}
+          </s-heading>
 
           {isWritebackOnly ? (
             <s-text>
-              即将为 <strong>{writebackCandidateCount}</strong> 张已生成的图片重试写回 Alt Text，
-              不消耗额度。
+              <RichMessage
+                text={t("flow.confirm.writebackOnlyBody", {
+                  count: writebackCandidateCount,
+                })}
+              />
             </s-text>
           ) : (
             <>
               <s-text>
-                即将为 <strong>{totalCount}</strong> 张图片生成 Alt Text，
-                预计消耗 <strong>{totalCount}</strong> 额度。
+                <RichMessage
+                  text={t("flow.confirm.generateBody", { count: totalCount })}
+                />
               </s-text>
 
               {/* 已生成、只差写回的图片：随生成一并重试，不额外消耗额度 */}
               {writebackCandidateCount > 0 && (
                 <s-text tone="neutral">
-                  另有 <strong>{writebackCandidateCount}</strong> 张已生成的图片将同时重试写回，
-                  不额外消耗额度。
+                  <RichMessage
+                    text={t("flow.confirm.extraWriteback", {
+                      count: writebackCandidateCount,
+                    })}
+                  />
                 </s-text>
               )}
             </>
@@ -324,13 +341,17 @@ function ConfirmModal({
 
           {/* 预检进行中提示（仅生成流程有额度预检） */}
           {!isWritebackOnly && preflightLoading && (
-            <s-text tone="neutral">正在检查额度…</s-text>
+            <s-text tone="neutral">{t("flow.confirm.checkingQuota")}</s-text>
           )}
 
           {/* 当前额度 */}
           {!isWritebackOnly && preflightResult && (
             <s-text>
-              当前额度：<strong>{preflightResult.totalRemaining}</strong>
+              <RichMessage
+                text={t("flow.confirm.currentQuota", {
+                  remaining: preflightResult.totalRemaining,
+                })}
+              />
             </s-text>
           )}
 
@@ -339,25 +360,29 @@ function ConfirmModal({
             <s-box padding="base" borderRadius="base" background="strong">
               <s-stack direction="block" gap="base">
                 <s-stack direction="inline" gap="small">
-                  <s-heading>余额不足</s-heading>
+                  <s-heading>{t("flow.confirm.insufficientHeading")}</s-heading>
                 </s-stack>
                 <s-text tone="critical">
-                  当前余额 <strong>{preflightResult.totalRemaining}</strong>，
-                  生成所选 <strong>{totalCount}</strong> 张图片需要更多额度。
+                  <RichMessage
+                    text={t("flow.confirm.insufficientBody", {
+                      remaining: preflightResult.totalRemaining,
+                      count: totalCount,
+                    })}
+                  />
                 </s-text>
                 
                 <s-stack direction="inline" gap="small">
                   {!isMaxPlan && (
                     <div onClick={handleUpgrade} style={{ cursor: "pointer" }}>
-                      <s-button variant="primary" accessibilityLabel="Upgrade Plan">
-                        Upgrade Plan
+                      <s-button variant="primary" accessibilityLabel={t("flow.confirm.upgrade")}>
+                        {t("flow.confirm.upgrade")}
                       </s-button>
                     </div>
                   )}
                 </s-stack>
                 {!isMaxPlan && (
                   <s-text tone="neutral">
-                    升级到更高档套餐可立即提升可用额度。
+                    {t("flow.confirm.upgradeHint")}
                   </s-text>
                 )}
               </s-stack>
@@ -374,8 +399,8 @@ function ConfirmModal({
           {/* 操作按钮 */}
           <div className={styles.actions}>
             <div onClick={onCancel} style={{ display: "inline-block", cursor: "pointer" }}>
-              <s-button variant="secondary" accessibilityLabel="取消">
-                取消
+              <s-button variant="secondary" accessibilityLabel={t("common.cancel")}>
+                {t("common.cancel")}
               </s-button>
             </div>
             {(preflightResult === null || enough) && (
@@ -385,9 +410,15 @@ function ConfirmModal({
               >
                 <s-button
                   variant="primary"
-                  accessibilityLabel={isWritebackOnly ? "Retry Writeback" : "Generate"}
+                  accessibilityLabel={
+                    isWritebackOnly
+                      ? t("flow.confirm.actionRetryWriteback")
+                      : t("flow.confirm.actionGenerate")
+                  }
                 >
-                  {isWritebackOnly ? "Retry Writeback" : "Generate"}
+                  {isWritebackOnly
+                    ? t("flow.confirm.actionRetryWriteback")
+                    : t("flow.confirm.actionGenerate")}
                 </s-button>
               </div>
             )}
@@ -423,13 +454,14 @@ function ProgressModal({
   width,
   panelRef,
 }: ProgressModalProps) {
+  const t = useT();
   const current = progress?.current ?? 0;
   const total = progress?.total ?? totalCount;
 
   return (
     <SidePanel width={width} panelRef={panelRef}>
       <s-stack direction="block" gap="base">
-        <s-heading>正在生成 Alt Text…</s-heading>
+        <s-heading>{t("flow.generating.title")}</s-heading>
 
         {/* 进度条 */}
         <div className={styles.progressContainer}>
@@ -443,10 +475,10 @@ function ProgressModal({
           </div>
           <div className={styles.progressCount}>
             <s-text tone="neutral">
-              {connected ? "已连接" : "连接中…"}
+              {connected ? t("flow.connected") : t("flow.connecting")}
             </s-text>
             <s-text>
-              {current} / {total} 已完成
+              {t("flow.progressCount", { done: current, total })}
             </s-text>
           </div>
         </div>
@@ -454,14 +486,14 @@ function ProgressModal({
         {/* 失败计数 */}
         {progress && progress.failed > 0 && (
           <s-text tone="critical">
-            {progress.failed} 张图片生成失败
+            {t("flow.generating.failed", { count: progress.failed })}
           </s-text>
         )}
 
         {/* 跳过计数 */}
         {progress && progress.skipped > 0 && (
           <s-text tone="caution">
-            {progress.skipped} 张图片已跳过（已有 Alt Text）
+            {t("flow.generating.skipped", { count: progress.skipped })}
           </s-text>
         )}
 
@@ -475,7 +507,7 @@ function ProgressModal({
         {/* 处理中提示 */}
         {!error && percent < 100 && (
           <s-text tone="neutral">
-            AI 正在为每张图片生成 Alt Text，请勿关闭此页面。
+            {t("flow.generating.hint")}
           </s-text>
         )}
       </s-stack>
@@ -506,6 +538,7 @@ function WritebackProgressView({
   width,
   panelRef,
 }: WritebackProgressViewProps) {
+  const t = useT();
   const total = progress?.total ?? 0;
   const done = (progress?.success ?? 0) + (progress?.fail ?? 0) + (progress?.skip ?? 0);
 
@@ -513,9 +546,9 @@ function WritebackProgressView({
     <SidePanel width={width} panelRef={panelRef}>
       <s-stack direction="block" gap="base">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <s-heading>正在自动写回 Alt Text…</s-heading>
+          <s-heading>{t("flow.writeback.title")}</s-heading>
           <s-box padding="small" borderRadius="base" background="subdued">
-            <s-text tone="success">✓ 对齐已应用</s-text>
+            <s-text tone="success">{t("flow.writeback.alignedBadge")}</s-text>
           </s-box>
         </div>
 
@@ -531,10 +564,10 @@ function WritebackProgressView({
           </div>
           <div className={styles.progressCount}>
             <s-text tone="neutral">
-              {connected ? "已连接" : "连接中…"}
+              {connected ? t("flow.connected") : t("flow.connecting")}
             </s-text>
             <s-text>
-              {done} / {total} 已完成
+              {t("flow.progressCount", { done, total })}
             </s-text>
           </div>
         </div>
@@ -542,21 +575,21 @@ function WritebackProgressView({
         {/* 成功计数 */}
         {progress && progress.success > 0 && (
           <s-text tone="success">
-            {progress.success} 张图片写回成功
+            {t("flow.writeback.success", { count: progress.success })}
           </s-text>
         )}
 
         {/* 失败计数 */}
         {progress && progress.fail > 0 && (
           <s-text tone="critical">
-            {progress.fail} 张图片写回失败
+            {t("flow.writeback.failed", { count: progress.fail })}
           </s-text>
         )}
 
         {/* 跳过计数 */}
         {progress && progress.skip > 0 && (
           <s-text tone="caution">
-            {progress.skip} 张图片已跳过（已有 Alt Text）
+            {t("flow.writeback.skipped", { count: progress.skip })}
           </s-text>
         )}
 
@@ -570,7 +603,7 @@ function WritebackProgressView({
         {/* 处理中提示 */}
         {!error && percent < 100 && (
           <s-text tone="neutral">
-            正在将生成的 Alt Text 写回 Shopify，请勿关闭此页面。
+            {t("flow.writeback.hint")}
           </s-text>
         )}
       </s-stack>
@@ -584,11 +617,11 @@ function WritebackProgressView({
 
 interface SummaryModalProps {
   summary: GenerationSummary | null;
-  totalCount: number;
   onClose: () => void;
 }
 
-function SummaryModal({ summary, totalCount, onClose }: SummaryModalProps) {
+function SummaryModal({ summary, onClose }: SummaryModalProps) {
+  const t = useT();
   const location = useLocation();
   const navigate = useNavigate();
   // 生成计数为派生量：刷新恢复路径回填失败时为 null，必须以占位符呈现，
@@ -610,11 +643,11 @@ function SummaryModal({ summary, totalCount, onClose }: SummaryModalProps) {
     generationAllSuccess && !writebackError && (writeback === null || writeback.fail === 0);
   const heading = allSuccess
     ? generationRan
-      ? "生成完成！"
-      : "写回完成！"
+      ? t("flow.summary.generationDone")
+      : t("flow.summary.writebackDone")
     : generationRan
-      ? "生成已结束"
-      : "写回已结束";
+      ? t("flow.summary.generationEnded")
+      : t("flow.summary.writebackEnded");
 
   const handleViewHistory = () => {
     navigate(buildAppPath("/app/history", location.search));
@@ -630,8 +663,8 @@ function SummaryModal({ summary, totalCount, onClose }: SummaryModalProps) {
               type="button"
               className={styles.closeButton}
               onClick={onClose}
-              aria-label="关闭"
-              title="关闭"
+              aria-label={t("common.close")}
+              title={t("common.close")}
             >
               ×
             </button>
@@ -641,9 +674,9 @@ function SummaryModal({ summary, totalCount, onClose }: SummaryModalProps) {
           {generationRan && (
             <>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <s-text tone="neutral">生成结果</s-text>
+                <s-text tone="neutral">{t("flow.summary.generationResult")}</s-text>
                 <s-box padding="small" borderRadius="base" background="subdued">
-                  <s-text tone="success">✓ 计数对齐已应用</s-text>
+                  <s-text tone="success">{t("flow.summary.countAlignedBadge")}</s-text>
                 </s-box>
               </div>
               <div className={styles.summaryStats}>
@@ -651,26 +684,26 @@ function SummaryModal({ summary, totalCount, onClose }: SummaryModalProps) {
                   <span className={`${styles.statNumber} ${styles.statNumberSuccess}`}>
                     {succeeded ?? UNKNOWN_COUNT_PLACEHOLDER}
                   </span>
-                  <span className={styles.statLabel}>成功</span>
+                  <span className={styles.statLabel}>{t("flow.summary.stat.succeeded")}</span>
                 </div>
                 <div className={`${styles.statCard} ${styles.statCardCaution}`}>
                   <span className={`${styles.statNumber} ${styles.statNumberCaution}`}>
                     {skipped ?? UNKNOWN_COUNT_PLACEHOLDER}
                   </span>
-                  <span className={styles.statLabel}>跳过（已有 Alt）</span>
+                  <span className={styles.statLabel}>{t("flow.summary.stat.skipped")}</span>
                 </div>
                 <div className={`${styles.statCard} ${styles.statCardCritical}`}>
                   <span className={`${styles.statNumber} ${styles.statNumberCritical}`}>
                     {failed ?? UNKNOWN_COUNT_PLACEHOLDER}
                   </span>
-                  <span className={styles.statLabel}>失败</span>
+                  <span className={styles.statLabel}>{t("flow.summary.stat.failed")}</span>
                 </div>
               </div>
 
               {/* 计数未知提示：刷新恢复路径回填失败时，生成侧计数以占位符呈现，明确标注而非显示 0 */}
               {generationCountUnknown && (
                 <s-text tone="neutral">
-                  生成阶段计数未能取得（{UNKNOWN_COUNT_PLACEHOLDER}），请以候选列表与写回历史为准。
+                  {t("flow.summary.countUnknown", { placeholder: UNKNOWN_COUNT_PLACEHOLDER })}
                 </s-text>
               )}
             </>
@@ -679,47 +712,51 @@ function SummaryModal({ summary, totalCount, onClose }: SummaryModalProps) {
           {/* 自动写回结果 */}
           {writeback ? (
             <>
-              <s-text tone="neutral">自动写回结果</s-text>
+              <s-text tone="neutral">{t("flow.summary.writebackResult")}</s-text>
               <div className={styles.summaryStats}>
                 <div className={`${styles.statCard} ${styles.statCardSuccess}`}>
                   <span className={`${styles.statNumber} ${styles.statNumberSuccess}`}>
                     {writeback.success}
                   </span>
-                  <span className={styles.statLabel}>写回成功</span>
+                  <span className={styles.statLabel}>
+                    {t("flow.summary.stat.writebackSuccess")}
+                  </span>
                 </div>
                 <div className={`${styles.statCard} ${styles.statCardCaution}`}>
                   <span className={`${styles.statNumber} ${styles.statNumberCaution}`}>
                     {writeback.skip}
                   </span>
-                  <span className={styles.statLabel}>跳过（已有 Alt）</span>
+                  <span className={styles.statLabel}>{t("flow.summary.stat.skipped")}</span>
                 </div>
                 <div className={`${styles.statCard} ${styles.statCardCritical}`}>
                   <span className={`${styles.statNumber} ${styles.statNumberCritical}`}>
                     {writeback.fail}
                   </span>
-                  <span className={styles.statLabel}>写回失败</span>
+                  <span className={styles.statLabel}>
+                    {t("flow.summary.stat.writebackFailed")}
+                  </span>
                 </div>
               </div>
             </>
           ) : writebackError ? (
             <s-text tone="critical">
-              自动写回未能启动（{writebackError}），已生成的草稿保留，稍后可重新生成或查看历史。
+              {t("flow.summary.writebackNotStarted", { error: writebackError })}
             </s-text>
           ) : (
             <s-text tone="neutral">
-              本次无成功生成项，无需写回。
+              {t("flow.summary.noWritebackNeeded")}
             </s-text>
           )}
 
           {/* 失败提示 */}
           {(failed ?? 0) > 0 && (
             <s-text tone="neutral">
-              生成失败的图片可返回候选列表重新选择生成。
+              {t("flow.summary.retryHint")}
             </s-text>
           )}
           {writeback && writeback.fail > 0 && (
             <s-text tone="neutral">
-              写回失败明细请前往写回历史查看。
+              {t("flow.summary.historyHint")}
             </s-text>
           )}
 
@@ -729,16 +766,16 @@ function SummaryModal({ summary, totalCount, onClose }: SummaryModalProps) {
               onClick={onClose}
               style={{ display: "inline-block", cursor: "pointer" }}
             >
-              <s-button variant="secondary" accessibilityLabel="返回候选列表">
-                返回候选列表
+              <s-button variant="secondary" accessibilityLabel={t("flow.summary.backToCandidates")}>
+                {t("flow.summary.backToCandidates")}
               </s-button>
             </div>
             <div
               onClick={handleViewHistory}
               style={{ display: "inline-block", cursor: "pointer" }}
             >
-              <s-button variant="primary" accessibilityLabel="查看写回历史">
-                查看写回历史
+              <s-button variant="primary" accessibilityLabel={t("flow.summary.viewHistory")}>
+                {t("flow.summary.viewHistory")}
               </s-button>
             </div>
           </div>
