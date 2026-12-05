@@ -42,6 +42,7 @@ export const zhCN = {
   "common.loadMoreFailed": "加载更多失败",
   "common.operationFailed": "操作失败，请重试",
   "common.none": "(无)",
+  "common.noData": "暂无数据",
   "common.unnamedResource": "未命名资源",
   "common.listSeparator": "，",
 
@@ -313,6 +314,11 @@ export const zhCN = {
   "scan.stop": "停止扫描",
   "scan.stopping": "正在停止…",
   "scan.collectImagesA11y": "正在收集图片清单",
+
+  /* ---------------- 帮助与隐私 ---------------- */
+  "help.title": "帮助",
+  "help.description": "帮助中心页面占位中，后续将在这里补充使用说明、常见问题和支持入口。",
+  "help.privacyPolicy": "隐私政策",
 
   /* ---------------- 设置 ---------------- */
   "settings.title": "设置",

@@ -4,16 +4,16 @@
  * 额外提供隐私政策入口（独立页面, 新窗口打开）。
  */
 import { AppPlaceholderPage } from "../components/common/AppPlaceholderPage";
+import { useT } from "../i18n/provider";
 
 export default function AppHelpPage() {
+  const t = useT();
+
   return (
-    <AppPlaceholderPage
-      title="Help"
-      description="帮助中心页面占位中，后续将在这里补充使用说明、常见问题和支持入口。"
-    >
+    <AppPlaceholderPage title={t("help.title")} description={t("help.description")}>
       <s-paragraph>
         <s-link href="/privacy" target="_blank">
-          Privacy Policy
+          {t("help.privacyPolicy")}
         </s-link>
       </s-paragraph>
     </AppPlaceholderPage>

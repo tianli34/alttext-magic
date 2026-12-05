@@ -7,6 +7,7 @@
  */
 
 import { DEFAULT_LOCALE, type Locale } from "../i18n/locales";
+import { translate } from "../i18n";
 
 /** 相对时间阈值（毫秒） */
 const MINUTE = 60 * 1000;
@@ -35,7 +36,7 @@ export function formatRelativeTime(
   locale: Locale = DEFAULT_LOCALE,
 ): string {
   if (!dateStr) {
-    return locale === "zh-CN" ? "暂无数据" : "No data";
+    return translate(locale, "common.noData");
   }
 
   const date = new Date(dateStr);
