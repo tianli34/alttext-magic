@@ -131,7 +131,7 @@ const STATUS_LABELS: Record<CandidateStatus, string> = {
 };
 
 /** 距列表末尾还剩多少个条目时就开始加载下一页（提前触发，不等滚到底） */
-const PREFETCH_ITEMS = 5;
+const PREFETCH_ITEMS = 11;
 
 /** 可选中的候选状态（用于生成 Alt Text） */
 const SELECTABLE_STATUSES: ReadonlySet<CandidateStatus> = new Set([
