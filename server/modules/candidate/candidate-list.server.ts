@@ -1,6 +1,7 @@
 /**
  * File: server/modules/candidate/candidate-list.server.ts
  * Purpose: 候选列表查询服务，统一处理 effective scope、状态过滤与游标分页。
+ *          排序固定为「最新发现在前」（cgp.id 递减），翻页游标同向递减。
  */
 import {
   AltCandidateStatus,
@@ -15,7 +16,6 @@ import {
 } from "../../../app/lib/scope-utils";
 import prisma from "../../db/prisma.server";
 import { computeEffectiveReadScopeFlags } from "../shop/scope.service";
-import type { ScanScopeFlags } from "../shop/shop.types";
 import { mapScopeFlagsToGroupTypes } from "../dashboard/dashboard.service";
 
 const DEFAULT_LIMIT = 20;
@@ -231,8 +231,10 @@ export function buildCandidateListQuery(
   query: Required<Pick<CandidateListQuery, "limit">> &
     Pick<CandidateListQuery, "cursor" | "status">,
 ): Prisma.Sql {
+  // 排序为「新发现的在前」（id 递减）：cuid 带时间前缀，id 越大 = 创建越晚。
+  // 游标必须与排序同向，否则翻页会取到重复页或直接取空。
   const cursorCondition = query.cursor
-    ? Prisma.sql`AND cgp.id > ${query.cursor}`
+    ? Prisma.sql`AND cgp.id < ${query.cursor}`
     : Prisma.empty;
   const statusCondition = buildStatusCondition(query.status);
 
@@ -280,7 +282,7 @@ export function buildCandidateListQuery(
       AND cgp.group_type = ANY(ARRAY[${Prisma.join(groups)}]::"CandidateGroupType"[])
       ${cursorCondition}
       ${statusCondition}
-    ORDER BY cgp.id ASC
+    ORDER BY cgp.id DESC
     LIMIT ${query.limit + 1}
   `;
 }

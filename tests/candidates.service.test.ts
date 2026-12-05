@@ -9,6 +9,7 @@ import {
   CandidateGroupType,
 } from "@prisma/client";
 import {
+  buildCandidateListQuery,
   listCandidates,
   type CandidateListDataAccess,
   type CandidateListRow,
@@ -205,6 +206,32 @@ async function run(): Promise<void> {
     assert.equal(data.items[0].status, "HAS_ALT");
     assert.equal(data.items[0].currentAlt, "Existing alt");
     assert.equal(data.nextCursor, null);
+  }
+
+  {
+    // 排序方向回归：新发现的候选必须出现在列表顶部（id 递减），
+    // 且翻页游标必须与排序同向，否则会取到重复页或直接取空。
+    const firstPage = buildCandidateListQuery(
+      "shop-1",
+      [CandidateGroupType.PRODUCT_MEDIA],
+      { limit: 20 },
+    ) as unknown as { text: string };
+    assert.match(
+      firstPage.text,
+      /ORDER BY cgp\.id DESC/,
+      "首屏应按 id 递减排序（最新发现在顶部）",
+    );
+
+    const nextPage = buildCandidateListQuery(
+      "shop-1",
+      [CandidateGroupType.PRODUCT_MEDIA],
+      { limit: 20, cursor: "cgp-010" },
+    ) as unknown as { text: string };
+    assert.match(
+      nextPage.text,
+      /cgp\.id < \$/,
+      "翻页游标必须与 DESC 排序同向（取更小的 id）",
+    );
   }
 
   console.log("✅ candidates.service 单测全部通过");
