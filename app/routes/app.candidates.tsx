@@ -536,7 +536,8 @@ export default function AppCandidatesPage() {
     hasMore: nextCursor !== null,
     loading: loadingMore,
     onLoadMore: handleLoadMore,
-    rootMargin: `0px 0px ${prefetchMarginPx}px 0px`,
+    thresholdPx: prefetchMarginPx,
+    checkKey: items.length,
   });
 
   /* ---- 生成流程触发 ---- */
