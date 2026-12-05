@@ -5,7 +5,7 @@
  *          支持 装饰性标记 / 取消标记 交互，含确认弹窗、loading 态和错误 Toast。
  *          支持候选选择 → 预检确认 → 生成进度 → 完成汇总的完整交互流程。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import styles from "../components/candidates/CandidateListPage.module.css";
 import genStyles from "../components/generation/GenerationFlow.module.css";
@@ -129,6 +129,9 @@ const STATUS_LABELS: Record<CandidateStatus, string> = {
   NOT_FOUND: "Not found",
   SKIPPED_ALREADY_FILLED: "Already filled",
 };
+
+/** 距列表末尾还剩多少个条目时就开始加载下一页（提前触发，不等滚到底） */
+const PREFETCH_ITEMS = 5;
 
 /** 可选中的候选状态（用于生成 Alt Text） */
 const SELECTABLE_STATUSES: ReadonlySet<CandidateStatus> = new Set([
@@ -499,10 +502,15 @@ export default function AppCandidatesPage() {
   );
 
   /* ---- 无限滚动（瀑布流） ---- */
+  // 列表容器：用于按条目数提前触发加载（距末尾剩 PREFETCH_ITEMS 个条目即加载）。
+  const listRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useInfiniteScroll({
     hasMore: nextCursor !== null,
     loading: loadingMore,
     onLoadMore: handleLoadMore,
+    containerRef: listRef,
+    itemCount: items.length,
+    prefetchItems: PREFETCH_ITEMS,
   });
 
   /* ---- 生成流程触发 ---- */
@@ -658,7 +666,7 @@ export default function AppCandidatesPage() {
               </div>
             )}
 
-            <div className={styles.list}>
+            <div className={styles.list} ref={listRef}>
               {items.map((item) => {
                 const usageState = usageByCandidateId[item.altCandidateId];
                 const isExpanded = expandedId === item.id;
@@ -851,7 +859,7 @@ export default function AppCandidatesPage() {
               })}
             </div>
 
-            {/* 瀑布流哨兵 —— 进入视口即自动加载更多 */}
+            {/* 瀑布流哨兵 —— 兜底：快速拖到底部时仍能触发加载（提前量由 hook 的条目锚点负责） */}
             {nextCursor && (
               <div ref={sentinelRef} className={styles.loadMore}>
                 {loadingMore && <s-text tone="neutral">正在加载更多…</s-text>}
