@@ -224,13 +224,13 @@ interface UseGenerationFlowReturn {
   truthDebugConnected: boolean;
   /** 真值复核调试端点不可用（开关关闭/批次不存在），调用方据此不渲染调试弹窗 */
   truthDebugDisabled: boolean;
-  /** 打开确认对话框（不发起预检，仅展示待生成数量） */
-  openConfirm: (candidateIds: string[]) => void;
+  /** 本次流程随生成一并重试写回的已生成图片数（>0 时确认弹窗需说明不额外消耗额度） */
+  writebackCandidateCount: number;
   /** 打开一键处理准备弹窗（立即反馈，候选统计请求由调用方在弹窗打开后发起） */
   openQuickProcessPrepare: () => void;
   /** 一键处理统计失败或无候选：停留准备弹窗展示错误，用户可关闭 */
   failQuickProcessPrepare: (message: string) => void;
-  /** 打开 Dashboard 一键处理确认：写回项会与生成任务一并启动 */
+  /** 打开处理确认（候选列表选择 / Dashboard 一键处理共用）：写回项会与生成任务一并启动 */
   openQuickProcess: (generationCandidateIds: string[], writebackCandidateIds: string[]) => void;
   /** 确认并启动生成（先预检额度，充足则投递任务） */
   confirmAndStart: () => Promise<void>;
@@ -255,6 +255,10 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
   const [preflightLoading, setPreflightLoading] = useState(false);
   const [writebackBatchId, setWritebackBatchId] = useState<string | null>(null);
   const [autoWritebackError, setAutoWritebackError] = useState<string | null>(null);
+  // 本次流程随生成一并重试写回的已生成图片数（候选列表里 GENERATED / 写回失败的行）。
+  // 与总候选数分开记账：totalCount 只表示「要生成几张」，写回不消耗额度，
+  // 混在一起会让确认弹窗把写回项也算进额度消耗。
+  const [writebackCandidateCount, setWritebackCandidateCount] = useState(0);
   const candidateIdsRef = useRef<string[]>([]);
   const writebackCandidateIdsRef = useRef<string[]>([]);
   const startedQuickWritebackBatchIdRef = useRef<string | null>(null);
@@ -490,24 +494,12 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
     }
   }, [shopify]);
 
-  // ---- 打开确认对话框（立即弹出，并在后台预检额度以展示当前余额）----
-  const openConfirm = useCallback((candidateIds: string[]) => {
-    candidateIdsRef.current = candidateIds;
-    writebackCandidateIdsRef.current = [];
-    startedQuickWritebackBatchIdRef.current = null;
-    setTotalCount(candidateIds.length);
-    setPreflightResult(null);
-    setError(null);
-    setPhase("CONFIRMING");
-    // 弹窗先渲染；额度在后台拉取，返回前显示「正在检查额度…」
-    void runPreflight();
-  }, [runPreflight]);
-
   // ---- 打开一键处理准备弹窗（立即弹出，候选统计请求由调用方随后发起）----
   const openQuickProcessPrepare = useCallback(() => {
     candidateIdsRef.current = [];
     writebackCandidateIdsRef.current = [];
     startedQuickWritebackBatchIdRef.current = null;
+    setWritebackCandidateCount(0);
     setPreflightResult(null);
     setError(null);
     setPhase("PREFLIGHT_LOADING");
@@ -523,6 +515,7 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
     writebackCandidateIdsRef.current = writebackCandidateIds;
     startedQuickWritebackBatchIdRef.current = null;
     setTotalCount(generationCandidateIds.length);
+    setWritebackCandidateCount(writebackCandidateIds.length);
     setPreflightResult(null);
     setError(null);
     setPhase(generationCandidateIds.length > 0 ? "CONFIRMING" : "STARTING");
@@ -626,6 +619,7 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
     setBatchId(null);
     setWritebackBatchId(null);
     setAutoWritebackError(null);
+    setWritebackCandidateCount(0);
     setError(null);
   }, []);
 
@@ -642,6 +636,7 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
     setAutoWritebackError(null);
     setSummary(null);
     setTotalCount(0);
+    setWritebackCandidateCount(0);
     setError(null);
     candidateIdsRef.current = [];
     writebackCandidateIdsRef.current = [];
@@ -668,7 +663,7 @@ export function useGenerationFlow(): UseGenerationFlowReturn {
     truthDebugEvents,
     truthDebugConnected,
     truthDebugDisabled,
-    openConfirm,
+    writebackCandidateCount,
     openQuickProcessPrepare,
     failQuickProcessPrepare,
     openQuickProcess,

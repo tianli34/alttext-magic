@@ -18,6 +18,11 @@ import {
   extractResponseError,
   parseJsonResponse,
 } from "../lib/http-error";
+import {
+  getCandidateRetryKind,
+  isWritebackRetryStatus,
+  splitRetrySelection,
+} from "../lib/candidate-retry";
 
 type GroupType = "PRODUCT_MEDIA" | "FILES" | "COLLECTION" | "ARTICLE";
 type CandidateStatus =
@@ -143,13 +148,6 @@ const PREFETCH_ITEMS = 11;
  */
 const DEFAULT_ROW_STEP_PX = 140;
 
-/** 可选中的候选状态（用于生成 Alt Text） */
-const SELECTABLE_STATUSES: ReadonlySet<CandidateStatus> = new Set([
-  "PENDING",
-  "INITIAL",
-  "GENERATION_FAILED_RETRYABLE",
-]);
-
 function normalizeStatusFilter(value: string | null): StatusFilter {
   if (value === "ALL") return "";
 
@@ -259,9 +257,9 @@ export default function AppCandidatesPage() {
     setSelectedIds(new Set());
   }, []);
 
-  // 可选中的候选 ID 列表（当前已加载的 items 中）
+  // 可操作的候选（当前已加载的 items 中）：需生成 + 可重试写回
   const selectableItems = useMemo(
-    () => items.filter((item) => SELECTABLE_STATUSES.has(item.status)),
+    () => items.filter((item) => getCandidateRetryKind(item) !== null),
     [items],
   );
 
@@ -295,6 +293,33 @@ export default function AppCandidatesPage() {
   }, [isGenerating]);
 
   const selectedCount = selectedIds.size;
+
+  /**
+   * 选中项按重试类型分流（规则见 app/lib/candidate-retry.ts，含按 altCandidateId 去重）。
+   * 有有效草稿的一律走写回，避免同一候选既写回又重复生成。
+   */
+  const retrySelection = useMemo(
+    () => splitRetrySelection(items, selectedIds),
+    [items, selectedIds],
+  );
+
+  const canProcess =
+    selectedCount > 0 &&
+    !isGenerating &&
+    (retrySelection.generateIds.length > 0 || retrySelection.writebackIds.length > 0);
+
+  /** 主按钮文案随选中构成变化：纯写回不生成，文案必须如实反映（否则像是在重复消耗额度） */
+  const processLabel = useMemo(() => {
+    const suffix = selectedCount > 0 ? ` (${selectedCount})` : "";
+
+    if (retrySelection.generateIds.length > 0 && retrySelection.writebackIds.length > 0) {
+      return `Generate & Write back${suffix}`;
+    }
+    if (retrySelection.writebackIds.length > 0) {
+      return `Retry Writeback${suffix}`;
+    }
+    return `Generate Alt Text${suffix}`;
+  }, [retrySelection, selectedCount]);
 
   const selectedGroupValue = selectedGroup || "";
 
@@ -572,12 +597,24 @@ export default function AppCandidatesPage() {
     checkKey: items.length,
   });
 
-  /* ---- 生成流程触发 ---- */
-  const handleGenerateClick = useCallback(() => {
-    if (selectedCount === 0) return;
-    const candidateIds = Array.from(selectedIds);
-    void flow.openConfirm(candidateIds);
-  }, [selectedCount, selectedIds, flow]);
+  /* ---- 处理流程触发 ---- */
+  /**
+   * 按选中构成分流提交：
+   * - 需生成项 → /api/generation/start（弹确认，耗额度）；
+   * - 可重试写回项 → /api/writeback/start（不耗额度）。
+   * 两类混合时由 useGenerationFlow 先启动写回、再启动生成，与 Dashboard 一键处理同一条链路。
+   * 纯写回没有额度可确认，直接启动，不再多弹一层确认框。
+   */
+  const handleProcessClick = useCallback(() => {
+    if (!canProcess) return;
+
+    const { generateIds, writebackIds } = retrySelection;
+    flow.openQuickProcess(generateIds, writebackIds);
+
+    if (generateIds.length === 0) {
+      void flow.confirmAndStart();
+    }
+  }, [canProcess, retrySelection, flow]);
 
   /* ---- 生成完成后刷新列表及分组计数 ---- */
   // 独立审阅页已砍掉：汇总已包含自动写回结果，关闭后统一刷新列表及分组计数。
@@ -710,15 +747,15 @@ export default function AppCandidatesPage() {
                 </div>
                 <div className={genStyles.toolbarRight}>
                   <div
-                    onClick={selectedCount > 0 && !isGenerating ? handleGenerateClick : undefined}
-                    style={{ display: "inline-block", cursor: selectedCount > 0 && !isGenerating ? "pointer" : "default" }}
+                    onClick={canProcess ? handleProcessClick : undefined}
+                    style={{ display: "inline-block", cursor: canProcess ? "pointer" : "default" }}
                   >
                     <s-button
                       variant="primary"
-                      accessibilityLabel="Generate Alt Text"
-                      {...(selectedCount === 0 || isGenerating ? { disabled: true } : {})}
+                      accessibilityLabel={processLabel}
+                      {...(canProcess ? {} : { disabled: true })}
                     >
-                      Generate Alt Text{selectedCount > 0 ? ` (${selectedCount})` : ""}
+                      {processLabel}
                     </s-button>
                   </div>
                 </div>
@@ -729,8 +766,11 @@ export default function AppCandidatesPage() {
               {items.map((item) => {
                 const usageState = usageByCandidateId[item.altCandidateId];
                 const isExpanded = expandedId === item.id;
-                const isSelectable = SELECTABLE_STATUSES.has(item.status);
+                const isSelectable = getCandidateRetryKind(item) !== null;
                 const isSelected = selectedIds.has(item.altCandidateId);
+                // 草稿已过 30 天 TTL：写回必被拒，需重新扫描后再生成，给出可读原因
+                const draftExpired =
+                  isWritebackRetryStatus(item.status) && !item.draftAlt;
 
                 return (
                   <s-box
@@ -748,6 +788,7 @@ export default function AppCandidatesPage() {
                           checked={isSelected}
                           disabled={!isSelectable || isGenerating}
                           onChange={() => toggleSelect(item.altCandidateId)}
+                          title={draftExpired ? "生成草稿已过期（超过 30 天），需重新扫描后再生成" : undefined}
                           aria-label={`选择 ${item.primaryUsage.title ?? "未命名资源"}`}
                         />
                       </div>
@@ -938,6 +979,7 @@ export default function AppCandidatesPage() {
       phase={flow.phase}
       preflightResult={flow.preflightResult}
       totalCount={flow.totalCount}
+      writebackCandidateCount={flow.writebackCandidateCount}
       progress={flow.progress}
       summary={flow.summary}
       error={flow.error}

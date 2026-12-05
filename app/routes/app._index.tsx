@@ -547,6 +547,7 @@ function DashboardContent() {
         phase={flow.phase}
         preflightResult={flow.preflightResult}
         totalCount={flow.totalCount}
+        writebackCandidateCount={flow.writebackCandidateCount}
         progress={flow.progress}
         summary={flow.summary}
         error={flow.error}

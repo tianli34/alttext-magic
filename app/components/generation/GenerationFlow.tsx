@@ -40,8 +40,10 @@ interface GenerationFlowProps {
   phase: GenerationFlowPhase;
   /** Preflight 结果 */
   preflightResult: PreflightResult | null;
-  /** 总候选数 */
+  /** 总候选数（仅「需生成」部分，写回重试不计入） */
   totalCount: number;
+  /** 本次流程随生成一并重试写回的已生成图片数（写回不消耗额度） */
+  writebackCandidateCount?: number;
   /** SSE 进度数据 */
   progress: GenerationProgressData | null;
   /** 汇总数据 */
@@ -86,6 +88,7 @@ export function GenerationFlow({
   phase,
   preflightResult,
   totalCount,
+  writebackCandidateCount = 0,
   progress,
   summary,
   error,
@@ -117,6 +120,7 @@ export function GenerationFlow({
       <ConfirmModal
         preflightResult={preflightResult}
         totalCount={totalCount}
+        writebackCandidateCount={writebackCandidateCount}
         error={error}
         preflightLoading={preflightLoading}
         onConfirm={onConfirmAndStart}
@@ -258,6 +262,7 @@ function QuickProcessPrepareModal({ error, onCancel }: QuickProcessPrepareModalP
 interface ConfirmModalProps {
   preflightResult: PreflightResult | null;
   totalCount: number;
+  writebackCandidateCount: number;
   error: string | null;
   preflightLoading: boolean;
   onConfirm: () => void;
@@ -267,6 +272,7 @@ interface ConfirmModalProps {
 function ConfirmModal({
   preflightResult,
   totalCount,
+  writebackCandidateCount,
   error,
   preflightLoading,
   onConfirm,
@@ -277,6 +283,12 @@ function ConfirmModal({
   const enough = preflightResult?.enough ?? false;
   const currentPlan = preflightResult?.currentPlan ?? "FREE";
   const isMaxPlan = currentPlan === "MAX";
+  /**
+   * 纯写回重试：没有需要生成的图片，也就没有额度预检与额度说明。
+   * 该弹窗此时只在写回启动失败后出现（成功则直接进写回进度），
+   * 因此文案按「重试写回」呈现，避免出现「为 0 张图片生成 Alt Text」。
+   */
+  const isWritebackOnly = totalCount === 0;
 
   const handleUpgrade = () => {
     navigate(buildAppPath("/app/billing", location.search));
@@ -286,27 +298,44 @@ function ConfirmModal({
     <div className={styles.overlay} onClick={onCancel}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <s-stack direction="block" gap="base">
-          <s-heading>确认生成 Alt Text</s-heading>
+          <s-heading>{isWritebackOnly ? "确认重试写回" : "确认生成 Alt Text"}</s-heading>
 
-          <s-text>
-            即将为 <strong>{totalCount}</strong> 张图片生成 Alt Text，
-            预计消耗 <strong>{totalCount}</strong> 额度。
-          </s-text>
+          {isWritebackOnly ? (
+            <s-text>
+              即将为 <strong>{writebackCandidateCount}</strong> 张已生成的图片重试写回 Alt Text，
+              不消耗额度。
+            </s-text>
+          ) : (
+            <>
+              <s-text>
+                即将为 <strong>{totalCount}</strong> 张图片生成 Alt Text，
+                预计消耗 <strong>{totalCount}</strong> 额度。
+              </s-text>
 
-          {/* 预检进行中提示 */}
-          {preflightLoading && (
+              {/* 已生成、只差写回的图片：随生成一并重试，不额外消耗额度 */}
+              {writebackCandidateCount > 0 && (
+                <s-text tone="neutral">
+                  另有 <strong>{writebackCandidateCount}</strong> 张已生成的图片将同时重试写回，
+                  不额外消耗额度。
+                </s-text>
+              )}
+            </>
+          )}
+
+          {/* 预检进行中提示（仅生成流程有额度预检） */}
+          {!isWritebackOnly && preflightLoading && (
             <s-text tone="neutral">正在检查额度…</s-text>
           )}
 
           {/* 当前额度 */}
-          {preflightResult && (
+          {!isWritebackOnly && preflightResult && (
             <s-text>
               当前额度：<strong>{preflightResult.totalRemaining}</strong>
             </s-text>
           )}
 
           {/* 额度不足警告与引导 */}
-          {preflightResult && !enough && (
+          {!isWritebackOnly && preflightResult && !enough && (
             <s-box padding="base" borderRadius="base" background="strong">
               <s-stack direction="block" gap="base">
                 <s-stack direction="inline" gap="small">
@@ -356,9 +385,9 @@ function ConfirmModal({
               >
                 <s-button
                   variant="primary"
-                  accessibilityLabel="生成"
+                  accessibilityLabel={isWritebackOnly ? "Retry Writeback" : "Generate"}
                 >
-                  Generate
+                  {isWritebackOnly ? "Retry Writeback" : "Generate"}
                 </s-button>
               </div>
             )}
