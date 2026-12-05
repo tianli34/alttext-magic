@@ -27,6 +27,7 @@ type CandidateStatus =
   | "DECORATIVE_SKIPPED"
   | "GENERATION_FAILED_RETRYABLE"
   | "GENERATED"
+  | "GENERATING"
   | "WRITEBACK_FAILED_RETRYABLE"
   | "WRITEBACK_FAILED_PERMANENT"
   | "WRITTEN"
@@ -44,6 +45,8 @@ interface DashboardGroup {
   decorative: number;
   pending: number;
   generated: number;
+  /** 未处理：alt 为空且未标记装饰性（不区分 candidate 状态）—— Pending tab 的口径 */
+  unprocessed: number;
 }
 
 interface DashboardResponse {
@@ -122,6 +125,7 @@ const STATUS_LABELS: Record<CandidateStatus, string> = {
   DECORATIVE_SKIPPED: "Decorative",
   GENERATION_FAILED_RETRYABLE: "Generation failed",
   GENERATED: "Generated",
+  GENERATING: "生成中",
   WRITEBACK_FAILED_RETRYABLE: "Writeback failed",
   WRITEBACK_FAILED_PERMANENT: "Writeback failed (re-auth required)",
   WRITTEN: "Written",
@@ -373,11 +377,14 @@ export default function AppCandidatesPage() {
     const activeGroups = selectedGroup
       ? groups.filter((g) => g.groupType === selectedGroup)
       : groups;
-    const sum = (...keys: Array<"total" | "hasAlt" | "altGap" | "decorative" | "pending">) =>
-      keys.reduce((s, key) => s + activeGroups.reduce((sg, g) => sg + g[key], 0), 0);
+    const sum = (
+      ...keys: Array<"total" | "hasAlt" | "altGap" | "decorative" | "pending" | "unprocessed">
+    ) => keys.reduce((s, key) => s + activeGroups.reduce((sg, g) => sg + g[key], 0), 0);
     return {
       all: sum("total"),
-      pending: sum("pending"),
+      // Pending tab 用 unprocessed 口径（alt 空且未标记装饰性，不区分 candidate 状态），
+      // 这样 All = Has Alt + Decorative + Pending，不会把待写回/已写回/异常行漏掉。
+      pending: sum("unprocessed"),
       hasAlt: sum("hasAlt"),
       decorative: sum("decorative"),
     };
@@ -461,6 +468,18 @@ export default function AppCandidatesPage() {
   }, [flow.phase, flow.error, showToast]);
 
   /* ---- 装饰性标记 / 取消标记 ---- */
+  /** 重新拉取分组计数：tab 上的数字来自 /api/dashboard，不会随列表局部更新而变 */
+  const refreshGroupCounts = useCallback(async () => {
+    try {
+      const response = await fetch("/api/dashboard");
+      if (!response.ok) return;
+      const dashboard = await parseJsonResponse<DashboardResponse>(response);
+      setGroups(dashboard.groups);
+    } catch {
+      // 计数刷新失败不影响主流程，下一次整页加载会自愈
+    }
+  }, []);
+
   const handleDecorativeConfirm = useCallback(
     async (item: CandidateItem, action: "mark" | "unmark") => {
       setConfirmId(null);
@@ -486,14 +505,27 @@ export default function AppCandidatesPage() {
         const data = await parseJsonResponse<{
           candidate: { status: CandidateStatus };
         }>(response);
-        // 实时更新列表项状态（无需整页刷新）
+        const nextStatus = data.candidate.status as CandidateStatus;
+
+        // 标记/取消后该行可能不再属于当前筛选（Pending ↔ Decorative）：
+        // 就地移除，避免「筛选结果里仍有一条已不符合条件的行」。
+        const leavesCurrentFilter =
+          (action === "mark" && selectedStatus === "PENDING") ||
+          (action === "unmark" && selectedStatus === "DECORATIVE_SKIPPED");
+
+        // 实时更新列表（无需整页刷新）
         setItems((current) =>
-          current.map((i) =>
-            i.altCandidateId === item.altCandidateId
-              ? { ...i, status: data.candidate.status as CandidateStatus }
-              : i,
-          ),
+          leavesCurrentFilter
+            ? current.filter((i) => i.altCandidateId !== item.altCandidateId)
+            : current.map((i) =>
+                i.altCandidateId === item.altCandidateId
+                  ? { ...i, status: nextStatus }
+                  : i,
+              ),
         );
+
+        // tab 计数同步刷新，否则标记后 Pending / Decorative 数字停在旧值
+        void refreshGroupCounts();
       } catch (err) {
         showToast(err instanceof Error ? err.message : "操作失败，请重试");
       } finally {
@@ -504,7 +536,7 @@ export default function AppCandidatesPage() {
         });
       }
     },
-    [showToast],
+    [showToast, selectedStatus, refreshGroupCounts],
   );
 
   /* ---- 无限滚动（瀑布流） ---- */

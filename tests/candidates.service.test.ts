@@ -234,6 +234,28 @@ async function run(): Promise<void> {
     );
   }
 
+  {
+    // 口径回归：Pending = 「alt 为空且未标记装饰性」，与 dashboard 的 unprocessed 桶一致。
+    // 若再加 candidate 状态白名单，GENERATED / 写回失败 / WRITTEN / NOT_FOUND 等行
+    // 会同时从列表和 tab 计数里消失，导致 All ≠ Has Alt + Decorative + Pending。
+    const pendingSql = buildCandidateListQuery(
+      "shop-1",
+      [CandidateGroupType.PRODUCT_MEDIA],
+      { limit: 20, status: "PENDING" },
+    ) as unknown as { text: string };
+
+    assert.match(
+      pendingSql.text,
+      /alt_target\.current_alt_empty = true/,
+      "Pending 应保留「alt 为空」条件",
+    );
+    assert.doesNotMatch(
+      pendingSql.text,
+      /alt_candidate\.status = ANY/,
+      "Pending 不应按 candidate 状态白名单过滤",
+    );
+  }
+
   console.log("✅ candidates.service 单测全部通过");
 }
 

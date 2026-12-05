@@ -173,18 +173,13 @@ function deriveStatus(row: CandidateListRow): CandidateListStatus {
   return row.candidateStatus;
 }
 
-const PENDING_STATUSES = [
-  "INITIAL",
-  "GENERATING",
-  "GENERATION_FAILED_RETRYABLE",
-] as const;
-
 const GENERATED_STATUSES = [
   "GENERATED",
   "WRITEBACK_FAILED_RETRYABLE",
   "WRITEBACK_FAILED_PERMANENT",
 ] as const;
 
+/** PENDING 过滤与 dashboard 的 unprocessed 桶口径完全一致：alt 空且未标记装饰性 */
 function buildStatusCondition(status: CandidateListStatus | undefined): Prisma.Sql {
   if (!status) {
     return Prisma.empty;
@@ -194,7 +189,6 @@ function buildStatusCondition(status: CandidateListStatus | undefined): Prisma.S
     return Prisma.sql`
       AND alt_target.current_alt_empty = true
       AND COALESCE(decorative_mark.is_active, false) = false
-      AND alt_candidate.status = ANY(ARRAY[${Prisma.join(PENDING_STATUSES)}]::"AltCandidateStatus"[])
     `;
   }
 

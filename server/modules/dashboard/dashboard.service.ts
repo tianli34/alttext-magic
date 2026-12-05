@@ -31,6 +31,7 @@ interface DashboardGroupStatsRow {
   pending: number;
   generating: number;
   generated: number;
+  unprocessed: number;
 }
 
 export interface DashboardDataAccess {
@@ -68,6 +69,7 @@ export function buildDashboardGroupStatsQuery(
       COUNT(*)::integer AS "total",
       COUNT(*) FILTER (
         WHERE alt_target.current_alt_empty = false
+          AND COALESCE(decorative_mark.is_active, false) = false
       )::integer AS "hasAlt",
       COUNT(*) FILTER (
         WHERE alt_target.current_alt_empty = true
@@ -91,7 +93,15 @@ export function buildDashboardGroupStatsQuery(
         WHERE alt_target.current_alt_empty = true
           AND COALESCE(decorative_mark.is_active, false) = false
           AND alt_candidate.status = ANY(ARRAY['GENERATED','WRITEBACK_FAILED_RETRYABLE','WRITEBACK_FAILED_PERMANENT']::"AltCandidateStatus"[])
-      )::integer AS "generated"
+      )::integer AS "generated",
+      -- 未处理：只看「alt 是否为空 + 是否被标记装饰性」，不看 candidate 状态。
+      -- 与 hasAlt（alt 非空且未标记）、decorative（标记激活）互斥且互补，
+      -- 因此 total = hasAlt + decorative + unprocessed 恒成立（前提是同一 alt_target
+      -- 不会同时「有 alt」又「有激活装饰标记」，该互斥由扫描收敛维护）。
+      COUNT(*) FILTER (
+        WHERE alt_target.current_alt_empty = true
+          AND COALESCE(decorative_mark.is_active, false) = false
+      )::integer AS "unprocessed"
     FROM candidate_group_projection AS cgp
     JOIN alt_target AS alt_target
       ON alt_target.id = cgp.alt_target_id
@@ -158,6 +168,7 @@ function normalizeGroupStatsRows(
     pending: Number(row.pending),
     generating: Number(row.generating),
     generated: Number(row.generated),
+    unprocessed: Number(row.unprocessed),
   }));
 }
 

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { CandidateGroupType } from "@prisma/client";
 import {
+  buildDashboardGroupStatsQuery,
   getDashboardData,
   mapScopeFlagsToGroupTypes,
   type DashboardDataAccess,
@@ -61,6 +62,7 @@ async function run(): Promise<void> {
             pending: 1,
             generating: 0,
             generated: 0,
+            unprocessed: 1,
           },
           {
             groupType: CandidateGroupType.FILES,
@@ -71,6 +73,7 @@ async function run(): Promise<void> {
             pending: 1,
             generating: 1,
             generated: 1,
+            unprocessed: 2,
           },
         ];
       },
@@ -127,6 +130,31 @@ async function run(): Promise<void> {
     assert.equal(data.lastPublishedAt, null, "fresh shop lastPublishedAt 应为 null");
     assert.equal(data.isScanning, false, "无 RUNNING scan_job 应返回 isScanning=false");
     assert.equal(data.activeScanJobId, null, "无 RUNNING scan_job 应返回 activeScanJobId=null");
+  }
+
+  {
+    // 口径回归：All = Has Alt + Decorative + Unprocessed 必须成立，
+    // 因此 hasAlt 需排除仍带装饰标记的行，unprocessed 不按 candidate 状态过滤。
+    const sql = buildDashboardGroupStatsQuery("shop-1", [
+      CandidateGroupType.PRODUCT_MEDIA,
+    ]) as unknown as { text: string };
+
+    assert.match(
+      sql.text,
+      /AS "unprocessed"/,
+      "统计应提供 unprocessed 桶（候选页 Pending tab 用它，避免残余行消失）",
+    );
+    assert.match(
+      sql.text,
+      /current_alt_empty = false\s+AND COALESCE\(decorative_mark\.is_active, false\) = false\s+\)::integer AS "hasAlt"/,
+      "hasAlt 应排除激活装饰标记的行，保持与候选列表 HAS_ALT 过滤一致",
+    );
+
+    assert.match(
+      sql.text,
+      /WHERE alt_target\.current_alt_empty = true\s+AND COALESCE\(decorative_mark\.is_active, false\) = false\s+\)::integer AS "unprocessed"/,
+      "unprocessed 只能由「alt 空 + 无装饰标记」决定，不得再叠加 candidate 状态过滤",
+    );
   }
 
   console.log("✅ dashboard.service 单测全部通过");
