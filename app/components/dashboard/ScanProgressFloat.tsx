@@ -9,6 +9,10 @@ import { useState } from "react";
 import { useBatchProgress } from "../../hooks/useBatchProgress";
 import { ProgressBar } from "../common/ProgressBar";
 import styles from "./ScanProgressFloat.module.css";
+import { useLocale, useT } from "../../i18n/provider";
+import { formatNumber } from "../../lib/format";
+import type { Translator } from "../../i18n";
+import type { MessageKey } from "../../i18n/messages/zh-CN";
 
 interface ScanProgressFloatProps {
   /** 扫描任务 ID */
@@ -21,13 +25,40 @@ interface ScanProgressFloatProps {
   onTerminal?: () => void;
 }
 
-/** 资源类型中文标签 */
-const RESOURCE_LABELS: Record<string, string> = {
-  PRODUCT_MEDIA: "商品",
-  FILES: "文件",
-  COLLECTION_IMAGE: "合集",
-  ARTICLE_IMAGE: "文章",
+/** 资源类型 → 字典 key；未知类型直接显示原始码 */
+const RESOURCE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  PRODUCT_MEDIA: "scan.resource.PRODUCT_MEDIA",
+  FILES: "scan.resource.FILES",
+  COLLECTION_IMAGE: "scan.resource.COLLECTION_IMAGE",
+  ARTICLE_IMAGE: "scan.resource.ARTICLE_IMAGE",
 };
+
+/** 阶段码 → 字典 key；服务端出现新阶段码时回退显示原始码，不为翻译阻塞展示 */
+const PHASE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  started: "scan.phase.started",
+  bulk_submitted: "scan.phase.bulk_submitted",
+  parsing: "scan.phase.parsing",
+  derive: "scan.phase.derive",
+  publish: "scan.phase.publish",
+  done: "scan.phase.done",
+  failed: "scan.phase.failed",
+  unknown: "scan.phase.unknown",
+};
+
+/**
+ * 剩余时间文案：粒度由展示层决定（不足 1 分钟 / N 分钟 / N 小时 M 分钟）。
+ * Hook 只提供原始秒数，避免把「约 4 分钟」这类措辞写死在某一种语言里。
+ */
+function formatEtaLabel(t: Translator, etaSeconds: number | null): string {
+  if (etaSeconds === null || etaSeconds <= 0) return "";
+  if (etaSeconds < 60) return t("scan.eta.lessThanMinute");
+
+  const minutes = Math.round(etaSeconds / 60);
+  if (minutes < 60) return t("scan.eta.minutes", { minutes });
+
+  const hours = Math.floor(minutes / 60);
+  return t("scan.eta.hoursMinutes", { hours, minutes: minutes % 60 });
+}
 
 /** 资源类型固定展示顺序（与扫描调度顺序一致） */
 const ALL_RESOURCE_TYPES_ORDER = [
@@ -46,6 +77,8 @@ export function ScanProgressFloat({
   onRescan,
   onTerminal,
 }: ScanProgressFloatProps) {
+  const t = useT();
+  const locale = useLocale();
   const [minimized, setMinimized] = useState(false);
 
   const {
@@ -58,8 +91,8 @@ export function ScanProgressFloat({
     imageFetchFailed,
     isDiscovering,
     discoveredObjects,
-    etaLabel,
-    phaseLabel,
+    etaSeconds,
+    phase,
     isTerminal,
     sseError,
     handleRescan,
@@ -73,6 +106,10 @@ export function ScanProgressFloat({
 
   const message = progress?.message ?? "";
   const tasks = scanStatus?.tasks ?? [];
+  /** 阶段展示文案：认识的阶段码走字典，未知码原样显示，便于发现服务端新增阶段 */
+  const phaseKey = PHASE_LABEL_KEYS[phase];
+  const phaseLabel = phaseKey ? t(phaseKey) : phase;
+  const etaLabel = formatEtaLabel(t, etaSeconds);
 
   // 每类资源的图片处理进度（优先取实时 resourceTotals，按固定资源类型顺序展示）
   // 合并 task 级状态/错误，用于进度条色调与失败提示
@@ -92,9 +129,10 @@ export function ScanProgressFloat({
         : resourceFetchFailed
           ? 0
           : 0;
+    const resourceLabelKey = RESOURCE_LABEL_KEYS[resourceType];
     return {
       resourceType,
-      label: RESOURCE_LABELS[resourceType] ?? resourceType,
+      label: resourceLabelKey ? t(resourceLabelKey) : resourceType,
       totalImages,
       processedImages,
       failedImages,
@@ -133,12 +171,12 @@ export function ScanProgressFloat({
   const statusTone = isScanning ? "info" : hasError ? "critical" : "success";
   const title =
     loading && !progress
-      ? "正在加载…"
+      ? t("scan.title.loading")
       : isScanning
-        ? "正在扫描店铺…"
+        ? t("scan.title.scanning")
         : hasError
-          ? "扫描失败"
-          : "扫描完成";
+          ? t("scan.title.failed")
+          : t("scan.title.done");
 
   return (
     <div className={styles.float}>
@@ -149,7 +187,7 @@ export function ScanProgressFloat({
           <s-text>{title}</s-text>
           {minimized &&
             (isDiscovering ? (
-              <s-text tone="neutral">收集中…</s-text>
+              <s-text tone="neutral">{t("scan.collecting")}</s-text>
             ) : (
               <s-text tone="neutral">{percent}%</s-text>
             ))}
@@ -159,7 +197,7 @@ export function ScanProgressFloat({
             type="button"
             className={styles.iconButton}
             onClick={() => setMinimized((prev) => !prev)}
-            aria-label={minimized ? "展开" : "最小化"}
+            aria-label={minimized ? t("common.expand") : t("scan.minimize")}
           >
             {minimized ? "▢" : "—"}
           </button>
@@ -168,7 +206,7 @@ export function ScanProgressFloat({
               type="button"
               className={styles.iconButton}
               onClick={onClose}
-              aria-label="关闭"
+              aria-label={t("common.close")}
             >
               ✕
             </button>
@@ -194,10 +232,11 @@ export function ScanProgressFloat({
             {/* 发现阶段：不确定进度 + 已发现对象计数 */}
             {isDiscovering ? (
               <s-stack direction="inline" gap="small">
-                <s-spinner size="base" accessibilityLabel="正在收集图片清单" />
+                <s-spinner size="base" accessibilityLabel={t("scan.collectImagesA11y")} />
                 <s-text tone="neutral">
-                  正在收集图片：已发现{" "}
-                  {discoveredObjects.toLocaleString("zh-CN")} 个对象…
+                  {t("scan.collectingDetail", {
+                    count: formatNumber(discoveredObjects, locale),
+                  })}
                 </s-text>
               </s-stack>
                 ) : (
@@ -210,13 +249,15 @@ export function ScanProgressFloat({
                       <>
                         <s-text tone="neutral">·</s-text>
                         <s-text tone="neutral">
-                          已分析 {progress.processedImages.toLocaleString("zh-CN")}/
-                          {progress.totalImages.toLocaleString("zh-CN")} 张
+                          {t("scan.analyzed", {
+                            processed: formatNumber(progress.processedImages, locale),
+                            total: formatNumber(progress.totalImages, locale),
+                          })}
                         </s-text>
                         {etaLabel && (
                           <>
                             <s-text tone="neutral">·</s-text>
-                            <s-text tone="neutral">预计剩余 {etaLabel}</s-text>
+                            <s-text tone="neutral">{t("scan.eta", { eta: etaLabel })}</s-text>
                           </>
                         )}
                       </>
@@ -227,7 +268,7 @@ export function ScanProgressFloat({
             {/* 图片获取失败提示：终态但始终未能解析出图片总数 */}
             {imageFetchFailed && (
               <s-box padding="small" borderRadius="base" background="strong">
-                <s-text tone="critical">图片获取失败，未能统计到任何图片。</s-text>
+                <s-text tone="critical">{t("scan.imageFetchFailed")}</s-text>
               </s-box>
             )}
 
@@ -235,7 +276,7 @@ export function ScanProgressFloat({
             {sseError && (
               <s-box padding="small" borderRadius="base" background="strong">
                 <s-text tone="caution">
-                  实时推送连接异常（{sseError}），页面会自动重连，并通过状态轮询继续刷新。
+                  {t("scan.sseError", { error: sseError })}
                 </s-text>
               </s-box>
             )}
@@ -256,16 +297,19 @@ export function ScanProgressFloat({
                   isDiscovering && (rp.status === "RUNNING" || rp.status === "PENDING" || rp.status === "PARSING");
                 const metaText =
                   rp.totalImages > 0
-                    ? `已分析 ${rp.processedImages.toLocaleString("zh-CN")}/${rp.totalImages.toLocaleString("zh-CN")} 张`
+                    ? t("scan.analyzed", {
+                        processed: formatNumber(rp.processedImages, locale),
+                        total: formatNumber(rp.totalImages, locale),
+                      })
                     : rp.resourceFetchFailed
-                      ? "图片获取失败"
+                      ? t("scan.resourceFetchFailed")
                       : rp.status === "SUCCESS"
-                        ? "已完成"
+                        ? t("scan.resourceDone")
                         : rp.status === "FAILED"
-                          ? "处理失败"
+                          ? t("scan.resourceFailed")
                           : isDiscovering
-                            ? "收集中…"
-                            : "等待处理…";
+                            ? t("scan.collecting")
+                            : t("scan.resourceWaiting");
                 return (
                   <div key={rp.resourceType} className={styles.resourceRow}>
                     <div className={styles.resourceHead}>
@@ -293,7 +337,7 @@ export function ScanProgressFloat({
             {hasError && scanStatus?.scanJob?.error && (
               <s-box padding="small" borderRadius="base" background="strong">
                 <s-text tone="critical">
-                  错误详情: {scanStatus.scanJob.error}
+                  {t("scan.errorDetail", { error: scanStatus.scanJob.error })}
                 </s-text>
               </s-box>
             )}
@@ -319,9 +363,9 @@ export function ScanProgressFloat({
                 <s-button
                   variant="secondary"
                   {...(rescanning ? { disabled: true } : {})}
-                  accessibilityLabel="重新扫描"
+                  accessibilityLabel={t("scan.rescan")}
                 >
-                  {rescanning ? "正在启动…" : "重新扫描"}
+                  {rescanning ? t("scan.rescanning") : t("scan.rescan")}
                 </s-button>
               </div>
             )}
@@ -335,9 +379,9 @@ export function ScanProgressFloat({
                   variant="secondary"
                   tone="critical"
                   {...(stopping ? { disabled: true } : {})}
-                  accessibilityLabel="停止扫描"
+                  accessibilityLabel={t("scan.stop")}
                 >
-                  {stopping ? "正在停止…" : "停止扫描"}
+                  {stopping ? t("scan.stopping") : t("scan.stop")}
                 </s-button>
               </div>
             )}

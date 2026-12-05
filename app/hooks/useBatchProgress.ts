@@ -17,26 +17,17 @@ import {
   extractResponseError,
   parseJsonResponse,
 } from "../lib/http-error";
+import { useT } from "../i18n/provider";
 
-/** 资源类型中文标签映射 */
-const RESOURCE_TYPE_LABELS: Record<string, string> = {
-  PRODUCT_MEDIA: "商品",
-  FILES: "文件",
-  COLLECTION_IMAGE: "合集",
-  ARTICLE_IMAGE: "文章",
-};
-
-/** 进度阶段中文标签映射 */
-const PHASE_LABELS: Record<string, string> = {
-  started: "已启动",
-  bulk_submitted: "查询已提交",
-  parsing: "数据解析中",
-  derive: "结果推导中",
-  publish: "发布中",
-  done: "已完成",
-  failed: "失败",
-  unknown: "未知",
-};
+/**
+ * 资源类型固定展示顺序相关的常量不在此处定义。
+ *
+ * 本 Hook 不产出任何展示文案：
+ * - 阶段用服务端下发的阶段码（`started` / `parsing` / `done` …）原样返回，
+ *   由组件按当前语言翻译，未知阶段码直接显示原文；
+ * - 剩余时间返回原始秒数，由组件决定颗粒度与措辞（「约 4 分钟」这类文案
+ *   属于展示层，放在 Hook 里会写死成某一种语言）。
+ */
 const STATUS_POLL_INTERVAL_MS = 5_000;
 
 function isTerminalPhase(phase: string | null | undefined): boolean {
@@ -59,16 +50,7 @@ function resolveTerminalPhaseFromJobStatus(status: string | null | undefined): s
   return "";
 }
 
-/** 将剩余秒数格式化为中文预计时间文案（如 "约 4 分钟"）。 */
-function formatEtaLabel(etaSeconds: number | null): string {
-  if (etaSeconds === null || etaSeconds <= 0) return "";
-  if (etaSeconds < 60) return "约不到 1 分钟";
-  const minutes = Math.round(etaSeconds / 60);
-  if (minutes < 60) return `约 ${minutes} 分钟`;
-  const hours = Math.floor(minutes / 60);
-  const remainMinutes = minutes % 60;
-  return `约 ${hours} 小时 ${remainMinutes} 分钟`;
-}
+/** 将剩余秒数格式化的职责已移到展示层（组件按语言处理） */
 
 interface UseBatchProgressReturn {
   /** 实时进度（SSE 推送） */
@@ -89,16 +71,12 @@ interface UseBatchProgressReturn {
   isDiscovering: boolean;
   /** 发现阶段已发现对象数（Bulk objectCount 聚合） */
   discoveredObjects: number;
-  /** 预计剩余时间文案（如 "约 4 分钟"），无数据时为空串 */
-  etaLabel: string;
-  /** 阶段中文标签 */
-  phaseLabel: string;
+  /** 预计剩余秒数（原始值，由组件按语言格式化），无数据时为 null */
+  etaSeconds: number | null;
+  /** 当前阶段码（服务端下发，如 `started` / `parsing` / `done`），由组件翻译 */
+  phase: string;
   /** 是否已完成（成功或失败） */
   isTerminal: boolean;
-  /** 资源类型中文标签映射 */
-  resourceTypeLabels: typeof RESOURCE_TYPE_LABELS;
-  /** 阶段中文标签映射 */
-  phaseLabels: typeof PHASE_LABELS;
   /** SSE 连接错误 */
   sseError: string | null;
   /** 重新扫描回调，成功时返回新的 scanJobId */
@@ -127,6 +105,8 @@ export function useBatchProgress(
   scanJobId: string | null,
   onTerminal?: () => void,
 ): UseBatchProgressReturn {
+  const t = useT();
+
   // 1. 初始状态恢复（页面刷新时使用）
   const { data: scanStatus, loading, refresh: refreshStatus } = useScanStatus(scanJobId);
 
@@ -149,7 +129,7 @@ export function useBatchProgress(
   }, [scanJobId]);
 
   // 2. SSE 实时推送（终态事件到达时通过 notifyTerminal 通知上层）
-  const { progress, connected, error: sseError } = useSSE(
+  const { progress, error: sseError } = useSSE(
     scanJobId,
     notifyTerminal,
   );
@@ -160,11 +140,9 @@ export function useBatchProgress(
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
 
-  // 4. 计算进度百分比
-  const currentProgress = progress ?? scanStatus?.progress ?? null;
+  // 4. 进度百分比的相关派生量在下方统一计算（effectiveXxx 一组）
   const jobStatus = scanStatus?.scanJob?.status ?? null;
   const fallbackTerminalPhase = resolveTerminalPhaseFromJobStatus(jobStatus);
-  const currentPhase = currentProgress?.phase ?? fallbackTerminalPhase;
 
   // 7. 重新扫描（返回新的 scanJobId 供调用方导航到进度页）
   const handleRescan = useCallback(async (): Promise<string | null> => {
@@ -205,18 +183,17 @@ export function useBatchProgress(
       setRescanning(false);
       return result.scanJobId ?? null;
     } catch {
-      setRescanError("网络错误，请稍后重试");
+      setRescanError(t("common.networkError"));
       setRescanning(false);
       return null;
     }
-  }, []);
+  }, [t]);
 // 当 SSE 连接但 scanStatus 未加载时，使用 SSE 数据
 // 当 SSE 未连接（刷新恢复场景）时，使用 scanStatus 数据
 const effectiveProgress = progress ?? scanStatus?.progress ?? null;
 const effectivePhase = effectiveProgress?.phase ?? fallbackTerminalPhase;
 const effectiveIsTerminal =
   isTerminalPhase(effectivePhase) || isTerminalJobStatus(jobStatus);
-const effectivePhaseLabel = PHASE_LABELS[effectivePhase] ?? effectivePhase;
 const effectiveIsScanning = !!scanJobId && !effectiveIsTerminal;
 
 // 图片级百分比（原料：媒体图数），仅当已知总数时有效
@@ -250,7 +227,6 @@ if (process.env.NODE_ENV !== "production") {
   });
 }
 const etaSeconds = effectiveProgress?.etaSeconds ?? null;
-const etaLabel = formatEtaLabel(etaSeconds);
 
 // 发现阶段：仍在扫描、尚未解析出图片总数（totalImages 为 0）。
 // 此时进度总量未知，前端应展示不确定进度 + 已发现对象计数。
@@ -316,10 +292,10 @@ const canStop = !!scanStatus &&
       await refreshStatus();
       setStopping(false);
     } catch {
-      setStopError("网络错误，请稍后重试");
+      setStopError(t("common.networkError"));
       setStopping(false);
     }
-  }, [refreshStatus, scanJobId]);
+  }, [refreshStatus, scanJobId, t]);
 
   return {
     progress: effectiveProgress as SSEProgressData | null,
@@ -331,11 +307,9 @@ const canStop = !!scanStatus &&
     imageFetchFailed,
     isDiscovering,
     discoveredObjects,
-    etaLabel,
-    phaseLabel: effectivePhaseLabel,
+    etaSeconds,
+    phase: effectivePhase,
     isTerminal: effectiveIsTerminal,
-    resourceTypeLabels: RESOURCE_TYPE_LABELS,
-    phaseLabels: PHASE_LABELS,
     sseError,
     handleRescan,
     rescanning,
