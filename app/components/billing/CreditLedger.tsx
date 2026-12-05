@@ -8,6 +8,9 @@
  *   不并入来源文案 —— 来源回答「哪来的」，到期回答「还能用到什么时候」，是两件事；
  * - 消耗额度：按任务批次聚合（时间 / 任务批次 / 消耗额度 / 任务结果），
  *   冻结只是预占、不构成消耗，到期作废不归属任何批次，均不出现在消耗列表。
+ *
+ * 文案：全部走 i18n。接口下发的 sourceLabel / bucketLabel / statusLabel 是中文兜底，
+ * 正常路径按枚举码在前端取字典（见 `app/lib/billing-labels.ts`）。
  */
 import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
@@ -16,6 +19,11 @@ import { useTimezone } from '../../lib/timezone';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { useCreditLedger } from '../../hooks/useCreditLedger';
 import type { PagedLedgerState } from '../../hooks/useCreditLedger';
+import { useLocale, useT } from '../../i18n/provider';
+import type { Translator } from '../../i18n';
+import type { Locale } from '../../i18n/locales';
+import type { MessageKey } from '../../i18n/messages/zh-CN';
+import { batchStatusLabel, bucketLabel, sourceLabel } from '../../lib/billing-labels';
 import type {
   CreditConsumptionBatchView,
   CreditGrantView,
@@ -24,9 +32,9 @@ import type {
 } from './types';
 
 /** 选项卡定义（默认第一个：获得额度） */
-const TABS: ReadonlyArray<{ key: CreditLedgerTabKey; label: string }> = [
-  { key: 'grants', label: '获得额度' },
-  { key: 'consumptions', label: '消耗额度' },
+const TABS: ReadonlyArray<{ key: CreditLedgerTabKey; labelKey: MessageKey }> = [
+  { key: 'grants', labelKey: 'billing.ledger.tab.grants' },
+  { key: 'consumptions', labelKey: 'billing.ledger.tab.consumptions' },
 ];
 
 /** 获得额度表格列宽：时间 / 额度 / 额度来源 / 当前剩余 / 到期时间 */
@@ -34,6 +42,23 @@ const GRANT_GRID = '1.4fr 0.6fr 1.7fr 0.8fr 1.7fr';
 
 /** 消耗额度表格列宽：时间 / 任务批次 / 消耗额度 / 任务结果 */
 const CONSUMPTION_GRID = '1.7fr 1.6fr 0.8fr 2.2fr';
+
+/** 获得额度表头（key 顺序与 GRANT_GRID 一致） */
+const GRANT_HEADER_KEYS: readonly MessageKey[] = [
+  'billing.ledger.column.time',
+  'billing.ledger.column.amount',
+  'billing.ledger.column.source',
+  'billing.ledger.column.remaining',
+  'billing.ledger.column.expiresAt',
+];
+
+/** 消耗额度表头（key 顺序与 CONSUMPTION_GRID 一致） */
+const CONSUMPTION_HEADER_KEYS: readonly MessageKey[] = [
+  'billing.ledger.column.time',
+  'billing.ledger.column.taskBatch',
+  'billing.ledger.column.consumed',
+  'billing.ledger.column.result',
+];
 
 /** 批次状态 → 徽标配色 */
 const BATCH_STATUS_STYLE: Readonly<
@@ -79,6 +104,8 @@ function TabBar({
   value: CreditLedgerTabKey;
   onChange: (next: CreditLedgerTabKey) => void;
 }) {
+  const t = useT();
+
   return (
     <div
       role="tablist"
@@ -114,7 +141,7 @@ function TabBar({
               cursor: 'pointer',
             }}
           >
-            {tab.label}
+            {t(tab.labelKey)}
           </button>
         );
       })}
@@ -179,6 +206,8 @@ function LoadMoreButton({
   loading: boolean;
   onClick: () => void;
 }) {
+  const t = useT();
+
   return (
     <div>
       <button
@@ -196,7 +225,7 @@ function LoadMoreButton({
           cursor: loading ? 'default' : 'pointer',
         }}
       >
-        {loading ? '加载中…' : '加载更多'}
+        {loading ? t('common.loading') : t('billing.ledger.loadMore')}
       </button>
     </div>
   );
@@ -222,17 +251,22 @@ const EXPIRY_STALE_STYLE: CSSProperties = {
  * 故徽标用中性色，不抢占视觉注意力。
  */
 function ExpiryCell({ grant, timezone }: { grant: CreditGrantView; timezone: string }) {
+  const t = useT();
+  const locale = useLocale();
+
   if (grant.neverExpires) {
-    return <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>不过期</span>;
+    return <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>{t('billing.ledger.neverExpires')}</span>;
   }
 
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
       <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>
-        {formatDateTime(grant.expiresAt ?? '', timezone)}
+        {formatDateTime(grant.expiresAt ?? '', timezone, locale)}
       </span>
       {(grant.expired || grant.voided) && (
-        <span style={EXPIRY_STALE_STYLE}>{grant.voided ? '已作废' : '已过期'}</span>
+        <span style={EXPIRY_STALE_STYLE}>
+          {grant.voided ? t('billing.ledger.voided') : t('billing.ledger.expired')}
+        </span>
       )}
     </span>
   );
@@ -248,18 +282,21 @@ function GrantRow({
   isLast: boolean;
   timezone: string;
 }) {
+  const t = useT();
+  const locale = useLocale();
+
   return (
     <div style={{ ...rowStyle(isLast), gridTemplateColumns: GRANT_GRID }}>
       <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>
-        {formatDateTime(grant.eventAt, timezone)}
+        {formatDateTime(grant.eventAt, timezone, locale)}
       </span>
       <span style={{ fontWeight: 600, color: 'var(--p-color-text-success, #008060)' }}>
-        {`+${formatNumber(grant.amount)}`}
+        {`+${formatNumber(grant.amount, locale)}`}
       </span>
       <span style={{ color: 'var(--p-color-text-primary, #202223)' }}>
-        {grant.sourceLabel}
+        {sourceLabel(grant.bucketType, grant.cycleKey, grant.sourceLabel, t)}
         <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>
-          {` · ${grant.bucketLabel}`}
+          {` · ${bucketLabel(grant.bucketType, grant.bucketLabel, t)}`}
         </span>
       </span>
       <span
@@ -270,7 +307,7 @@ function GrantRow({
             : 'var(--p-color-text-secondary, #6d7175)',
         }}
       >
-        {formatNumber(grant.remaining)}
+        {formatNumber(grant.remaining, locale)}
       </span>
       <ExpiryCell grant={grant} timezone={timezone} />
     </div>
@@ -278,16 +315,32 @@ function GrantRow({
 }
 
 /** 任务结果文案：进行中给进度，结束后给成功/失败明细，批次记录缺失时留空 */
-function batchResultText(batch: CreditConsumptionBatchView): string {
+function batchResultText(
+  batch: CreditConsumptionBatchView,
+  t: Translator,
+  locale: Locale,
+): string {
   if (!batch.status) return '—';
 
   if (batch.status === 'IN_PROGRESS') {
-    return `进行中 ${batch.success + batch.failed} / ${batch.total}`;
+    return t('billing.ledger.result.inProgress', {
+      done: formatNumber(batch.success + batch.failed, locale),
+      total: formatNumber(batch.total, locale),
+    });
   }
 
-  const parts = [`成功 ${batch.success} / 共 ${batch.total}`];
-  if (batch.failed > 0) parts.push(`失败 ${batch.failed}`);
-  if (batch.skipped > 0) parts.push(`跳过 ${batch.skipped}`);
+  const parts = [
+    t('billing.ledger.result.success', {
+      success: formatNumber(batch.success, locale),
+      total: formatNumber(batch.total, locale),
+    }),
+  ];
+  if (batch.failed > 0) {
+    parts.push(t('billing.ledger.result.failed', { count: formatNumber(batch.failed, locale) }));
+  }
+  if (batch.skipped > 0) {
+    parts.push(t('billing.ledger.result.skipped', { count: formatNumber(batch.skipped, locale) }));
+  }
   return parts.join(' · ');
 }
 
@@ -301,6 +354,9 @@ function ConsumptionRow({
   isLast: boolean;
   timezone: string;
 }) {
+  const t = useT();
+  const locale = useLocale();
+
   const statusStyle = batch.status
     ? BATCH_STATUS_STYLE[batch.status]
     : UNKNOWN_STATUS_STYLE;
@@ -308,10 +364,12 @@ function ConsumptionRow({
   return (
     <div style={{ ...rowStyle(isLast), gridTemplateColumns: CONSUMPTION_GRID }}>
       <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>
-        {formatDateTime(batch.eventAt, timezone)}
+        {formatDateTime(batch.eventAt, timezone, locale)}
       </span>
       <span>
-        <span style={{ color: 'var(--p-color-text-primary, #202223)' }}>{batch.typeLabel}</span>
+        <span style={{ color: 'var(--p-color-text-primary, #202223)' }}>
+          {t('billing.ledger.taskType.generation')}
+        </span>
         <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>
           {` · #${batch.batchId.slice(-6)}`}
         </span>
@@ -327,14 +385,14 @@ function ConsumptionRow({
             color: statusStyle.color,
           }}
         >
-          {batch.statusLabel}
+          {batchStatusLabel(batch.status, batch.statusLabel, t)}
         </span>
       </span>
       <span style={{ fontWeight: 600, color: 'var(--p-color-text-primary, #202223)' }}>
-        {`−${formatNumber(batch.consumed)}`}
+        {`−${formatNumber(batch.consumed, locale)}`}
       </span>
       <span style={{ color: 'var(--p-color-text-secondary, #6d7175)' }}>
-        {batchResultText(batch)}
+        {batchResultText(batch, t, locale)}
       </span>
     </div>
   );
@@ -360,6 +418,8 @@ function LedgerPanel<T>({
   footnote: string;
   renderRow: (item: T, isLast: boolean) => ReactNode;
 }) {
+  const t = useT();
+
   if (state.loading) {
     return <Hint>{loadingText}</Hint>;
   }
@@ -384,7 +444,7 @@ function LedgerPanel<T>({
               cursor: 'pointer',
             }}
           >
-            重试
+            {t('common.retry')}
           </button>
         </s-stack>
       </s-box>
@@ -414,6 +474,7 @@ function LedgerPanel<T>({
 
 export function CreditLedger() {
   const timezone = useTimezone();
+  const t = useT();
   const [tab, setTab] = useState<CreditLedgerTabKey>('grants');
   const { grants, consumptions } = useCreditLedger();
 
@@ -425,10 +486,10 @@ export function CreditLedger() {
         <LedgerPanel<CreditGrantView>
           state={grants}
           columns={GRANT_GRID}
-          headers={['时间', '额度', '额度来源', '当前剩余', '到期时间']}
-          loadingText="正在加载获得额度明细…"
-          emptyText="暂无额度发放记录。"
-          footnote="「当前剩余」为该来源截至目前仍可用的额度，已扣除消耗、冻结与过期作废；已过期、已作废的来源剩余为 0。"
+          headers={GRANT_HEADER_KEYS.map((key) => t(key))}
+          loadingText={t('billing.ledger.loadingGrants')}
+          emptyText={t('billing.ledger.emptyGrants')}
+          footnote={t('billing.ledger.footnoteGrants')}
           renderRow={(grant, isLast) => (
             <GrantRow key={grant.id} grant={grant} isLast={isLast} timezone={timezone} />
           )}
@@ -437,10 +498,10 @@ export function CreditLedger() {
         <LedgerPanel<CreditConsumptionBatchView>
           state={consumptions}
           columns={CONSUMPTION_GRID}
-          headers={['时间', '任务批次', '消耗额度', '任务结果']}
-          loadingText="正在加载消耗额度明细…"
-          emptyText="暂无额度消耗记录。"
-          footnote="按任务批次聚合：同一批次内的多次消耗合并为一行；冻结只是预占，未产生消耗的任务与到期作废额度不在此表。"
+          headers={CONSUMPTION_HEADER_KEYS.map((key) => t(key))}
+          loadingText={t('billing.ledger.loadingConsumptions')}
+          emptyText={t('billing.ledger.emptyConsumptions')}
+          footnote={t('billing.ledger.footnoteConsumptions')}
           renderRow={(batch, isLast) => (
             <ConsumptionRow
               key={batch.batchId}

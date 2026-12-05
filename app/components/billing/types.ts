@@ -67,8 +67,15 @@ export interface CreditGrantView {
   amount: number;
   bucketId: string;
   bucketType: CreditBucketTypeKey;
+  /**
+   * 桶周期标识（如 `WELCOME:INSTALL`、`STARTER:MONTHLY:2026-10`）。
+   *
+   * 前端凭「桶类型 + 周期」自行推出额度来源文案，因为来源规则是展示逻辑：
+   * 服务端下发的 `sourceLabel` 只是中文兜底，加语言后不再作为唯一来源。
+   */
+  cycleKey: string | null;
   bucketLabel: string;
-  /** 额度来源展示名 */
+  /** 额度来源展示名（中文兜底；前端优先按 cycleKey 翻译） */
   sourceLabel: string;
   /** 该来源当前剩余额度（已到期或已作废时为 0） */
   remaining: number;

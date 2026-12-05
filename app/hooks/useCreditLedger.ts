@@ -16,6 +16,7 @@ import {
   extractResponseError,
   parseJsonResponse,
 } from '../lib/http-error';
+import { useT } from '../i18n/provider';
 
 /** 单页条数 */
 const PAGE_SIZE = 20;
@@ -66,6 +67,7 @@ function usePagedLedger<TResponse, TItem>(
   view: CreditLedgerTabKey,
   pick: (response: TResponse) => PageSlice<TItem>,
 ): PagedLedgerState<TItem> {
+  const t = useT();
   const [items, setItems] = useState<TItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,12 +98,12 @@ function usePagedLedger<TResponse, TItem>(
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        setError(err instanceof Error ? err.message : '额度明细加载失败，请刷新页面重试');
+        setError(err instanceof Error ? err.message : t('billing.ledger.loadFailed'));
       } finally {
         setLoading(false);
       }
     },
-    [endpoint, pick],
+    [endpoint, pick, t],
   );
 
   useEffect(() => {
@@ -135,12 +137,12 @@ function usePagedLedger<TResponse, TItem>(
         setItems((prev) => [...prev, ...page.items]);
         setNextCursor(page.nextCursor);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '加载更多失败，请重试');
+        setError(err instanceof Error ? err.message : t('common.loadMoreFailed'));
       } finally {
         setLoadingMore(false);
       }
     })();
-  }, [endpoint, nextCursor, loadingMore, loading, pick]);
+  }, [endpoint, nextCursor, loadingMore, loading, pick, t]);
 
   const refresh = useCallback(() => {
     setRefreshKey((prev) => prev + 1);

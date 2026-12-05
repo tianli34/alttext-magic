@@ -1,9 +1,17 @@
 /**
  * File: app/components/billing/PlanCard.tsx
  * Purpose: 单个计划卡片组件，展示计划名称、价格、额度与操作按钮。
+ *
+ * 文案全部走 i18n：价格按语言格式化货币（`Intl.NumberFormat`），
+ * 额度数量按语言加千分位；计划名（Free / Starter / …）是 Shopify 方案的产品名，
+ * 由服务端 `PLAN_CONFIGS.displayName` 下发，不做翻译。
  */
 import type { CSSProperties } from 'react';
 import type { PlanKey, BillingInterval, PlanSummary } from './types';
+import { useLocale, useT } from '../../i18n/provider';
+import type { Translator } from '../../i18n';
+import { formatCurrencyFromCents, formatNumber } from '../../lib/format';
+import type { Locale } from '../../i18n/locales';
 
 interface PlanCardProps {
   /** 计划配置 */
@@ -44,40 +52,42 @@ const actionStyle: CSSProperties = {
   boxSizing: 'border-box',
 };
 
-/** 格式化美分价格为美元字符串 */
-function formatPrice(cents: number): string {
-  if (cents === 0) return 'Free';
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
-/** 获取额度描述 */
-function getQuotaLabel(plan: PlanSummary, interval: BillingInterval): string {
+/** 额度描述：Free 只按月，其余按当前选中的计费周期展示 */
+function getQuotaLabel(
+  plan: PlanSummary,
+  interval: BillingInterval,
+  t: Translator,
+  locale: Locale,
+): string {
   if (plan.planKey === 'FREE') {
-    return `${plan.monthlyQuota} 次/月`;
+    return t('billing.plan.quotaPerMonth', { count: formatNumber(plan.monthlyQuota, locale) });
   }
   if (interval === 'ANNUAL') {
-    return `${plan.annualTotalCredits.toLocaleString()} 次/年`;
+    return t('billing.plan.quotaPerYear', {
+      count: formatNumber(plan.annualTotalCredits, locale),
+    });
   }
-  return `${plan.monthlyQuota} 次/月`;
+  return t('billing.plan.quotaPerMonth', { count: formatNumber(plan.monthlyQuota, locale) });
 }
 
-/** 获取按钮文案 */
+/** 操作按钮文案：当前计划 → 降级（目标档位更低）→ 默认升级 */
 function getButtonLabel(
   planKey: PlanKey,
   isCurrentPlan: boolean,
   currentPlan: PlanKey | null,
+  t: Translator,
 ): string {
-  if (isCurrentPlan) return '当前计划';
+  if (isCurrentPlan) return t('billing.plan.actionCurrent');
 
   const planOrder: PlanKey[] = ['FREE', 'STARTER', 'GROWTH', 'PRO', 'MAX'];
   if (currentPlan) {
     const currentIdx = planOrder.indexOf(currentPlan);
     const targetIdx = planOrder.indexOf(planKey);
-    if (targetIdx < currentIdx) return '降级';
+    if (targetIdx < currentIdx) return t('billing.plan.actionDowngrade');
   }
 
-  if (planKey === 'FREE') return '降级到 Free';
-  return '升级';
+  if (planKey === 'FREE') return t('billing.plan.actionDowngradeToFree');
+  return t('billing.plan.actionUpgrade');
 }
 
 export function PlanCard({
@@ -89,25 +99,32 @@ export function PlanCard({
   currentPlan,
   planSelectionUrl,
 }: PlanCardProps) {
-  const price =
+  const t = useT();
+  const locale = useLocale();
+
+  const priceCents =
     plan.planKey === 'FREE'
       ? 0
       : interval === 'ANNUAL'
         ? plan.annualMonthlyPriceCents
         : plan.monthlyPriceCents;
 
-  const priceLabel = formatPrice(price);
+  const priceLabel =
+    plan.planKey === 'FREE'
+      ? t('billing.price.free')
+      : formatCurrencyFromCents(priceCents, locale);
   const periodLabel =
     plan.planKey === 'FREE'
       ? ''
       : interval === 'ANNUAL'
-        ? '/月（年付）'
-        : '/月';
-  const quotaLabel = getQuotaLabel(plan, interval);
+        ? t('billing.price.perMonthAnnual')
+        : t('billing.price.perMonth');
+  const quotaLabel = getQuotaLabel(plan, interval, t, locale);
   const buttonLabel = getButtonLabel(
     plan.planKey,
     isCurrentPlan,
     currentPlan ?? null,
+    t,
   );
 
   const isHighlighted = plan.planKey === 'GROWTH';
@@ -143,7 +160,7 @@ export function PlanCard({
             borderRadius: '4px',
           }}
         >
-          推荐
+          {t('billing.plan.recommended')}
         </div>
       )}
 
@@ -168,7 +185,9 @@ export function PlanCard({
         </s-stack>
         {interval === 'ANNUAL' && plan.planKey !== 'FREE' && (
           <s-text tone="neutral">
-            年付总价 {formatPrice(plan.annualMonthlyPriceCents * 12)}
+            {t('billing.price.annualTotal', {
+              price: formatCurrencyFromCents(plan.annualMonthlyPriceCents * 12, locale),
+            })}
           </s-text>
         )}
       </s-stack>
@@ -177,7 +196,9 @@ export function PlanCard({
       <s-stack direction="block" gap="small">
         <s-text>{quotaLabel}</s-text>
         {plan.incrementalScanEnabled && (
-          <s-text tone="neutral">✓ 自动增量扫描</s-text>
+          <s-text tone="neutral">
+            {`✓ ${t('billing.plan.incrementalEnabled')}`}
+          </s-text>
         )}
       </s-stack>
 

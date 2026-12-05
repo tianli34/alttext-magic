@@ -120,9 +120,16 @@ export interface CreditGrantView {
   bucketId: string;
   /** 所属桶类型 */
   bucketType: CreditBucketType;
+  /**
+   * 所属桶的周期标识（如 `WELCOME:INSTALL`）。
+   *
+   * 下发给前端以支持前端按语言渲染来源文案：来源规则是展示逻辑，
+   * 加多语言后 `sourceLabel` 只作为中文兜底，不能是唯一事实来源。
+   */
+  cycleKey: string | null;
   /** 所属桶类型展示名 */
   bucketLabel: string;
-  /** 额度来源展示名 */
+  /** 额度来源展示名（中文兜底） */
   sourceLabel: string;
   /** 该来源当前剩余额度（已到期或已作废时为 0） */
   remaining: number;
@@ -314,6 +321,7 @@ export function toGrantView(row: GrantRow, now: Date): CreditGrantView {
     amount: Math.abs(row.deltaAmount),
     bucketId: source.bucketId,
     bucketType: source.bucketType,
+    cycleKey: row.bucket.cycleKey,
     bucketLabel: source.bucketLabel,
     sourceLabel: resolveBucketSourceLabel(source.bucketType, row.bucket.cycleKey),
     remaining: source.remaining,

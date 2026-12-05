@@ -173,6 +173,155 @@ export const zhCN = {
   "settings.help.faq": "常见问题 (FAQ)",
   "settings.help.contact": "联系我们",
   "settings.help.docs": "使用文档",
+
+  /* ---------------- 计费：页面骨架 ---------------- */
+  "billing.title": "计费与额度",
+  "billing.loadingSection": "加载中",
+  "billing.loading": "正在加载计费信息…",
+  "billing.loadFailedSection": "加载失败",
+  "billing.emptySection": "暂无数据",
+  "billing.empty": "暂无计费信息，请稍后再试。",
+  "billing.syncHint": "正在同步你在 Shopify 中选择的方案…",
+  "billing.selectPlan": "选择计划",
+  "billing.selectPlan.desc":
+    "方案由 Shopify 托管管理：点击下方任一方案将跳转到 Shopify 方案页完成确认，返回后本页会自动同步最新订阅状态。",
+  "billing.currentPlanAndQuota": "当前计划与配额",
+  "billing.ledger": "额度明细",
+
+  /* ---------------- 计费：周期与价格 ---------------- */
+  "billing.interval.MONTHLY": "月付",
+  "billing.interval.ANNUAL": "年付",
+  "billing.period.MONTHLY": "月度",
+  "billing.period.ANNUAL": "年度",
+  "billing.interval.saveBadge": "省 {percent}%",
+  "billing.price.free": "免费",
+  "billing.price.perMonth": "/月",
+  "billing.price.perMonthAnnual": "/月（年付）",
+  "billing.price.annualTotal": "年付总价 {price}",
+
+  /* ---------------- 计费：计划卡片 ---------------- */
+  "billing.plan.recommended": "推荐",
+  "billing.plan.quotaPerMonth": "{count} 次/月",
+  "billing.plan.quotaPerYear": "{count} 次/年",
+  "billing.plan.incrementalEnabled": "自动增量扫描",
+  "billing.plan.actionCurrent": "当前计划",
+  "billing.plan.actionUpgrade": "升级",
+  "billing.plan.actionDowngrade": "降级",
+  "billing.plan.actionDowngradeToFree": "降级到 Free",
+
+  /* ---------------- 计费：当前计划与配额 ---------------- */
+  "billing.quota.heading": "当前计划",
+  "billing.quota.usedLabel": "已使用额度",
+  "billing.quota.includedRemaining": "包含额度剩余（{period}）",
+  "billing.quota.welcomeRemaining": "欢迎额度剩余",
+  "billing.quota.totalRemaining": "总剩余额度",
+
+  /* ---------------- 计费：额度明细 ---------------- */
+  "billing.ledger.tab.grants": "获得额度",
+  "billing.ledger.tab.consumptions": "消耗额度",
+  "billing.ledger.column.time": "时间",
+  "billing.ledger.column.amount": "额度",
+  "billing.ledger.column.source": "额度来源",
+  "billing.ledger.column.remaining": "当前剩余",
+  "billing.ledger.column.expiresAt": "到期时间",
+  "billing.ledger.column.taskBatch": "任务批次",
+  "billing.ledger.column.consumed": "消耗额度",
+  "billing.ledger.column.result": "任务结果",
+  "billing.ledger.loadingGrants": "正在加载获得额度明细…",
+  "billing.ledger.emptyGrants": "暂无额度发放记录。",
+  "billing.ledger.footnoteGrants":
+    "「当前剩余」为该来源截至目前仍可用的额度，已扣除消耗、冻结与过期作废；已过期、已作废的来源剩余为 0。",
+  "billing.ledger.loadingConsumptions": "正在加载消耗额度明细…",
+  "billing.ledger.emptyConsumptions": "暂无额度消耗记录。",
+  "billing.ledger.footnoteConsumptions":
+    "按任务批次聚合：同一批次内的多次消耗合并为一行；冻结只是预占，未产生消耗的任务与到期作废额度不在此表。",
+  "billing.ledger.loadMore": "加载更多",
+  "billing.ledger.neverExpires": "不过期",
+  "billing.ledger.expired": "已过期",
+  "billing.ledger.voided": "已作废",
+  "billing.ledger.loadFailed": "额度明细加载失败，请刷新页面重试",
+  "billing.ledger.result.inProgress": "进行中 {done} / {total}",
+  "billing.ledger.result.success": "成功 {success} / 共 {total}",
+  "billing.ledger.result.failed": "失败 {count}",
+  "billing.ledger.result.skipped": "跳过 {count}",
+  "billing.ledger.taskType.generation": "生成任务",
+
+  /* ---------------- 计费：额度桶 / 来源 / 批次状态 ---------------- */
+  "billing.bucket.FREE_MONTHLY_INCLUDED": "免费月配额",
+  "billing.bucket.MONTHLY_INCLUDED": "套餐月度配额",
+  "billing.bucket.ANNUAL_INCLUDED": "套餐年度配额",
+  "billing.bucket.WELCOME": "欢迎额度",
+  "billing.bucket.OVERAGE_PACK": "超额包",
+  "billing.source.installGift": "安装赠送",
+  "billing.source.firstPaidGift": "首次付费赠送",
+  "billing.source.welcomeGift": "欢迎赠送",
+  "billing.source.monthlyAuto": "每月自动发放",
+  "billing.source.subscription": "订阅套餐",
+  "billing.source.overagePurchase": "超额包购买",
+  "billing.batchStatus.IN_PROGRESS": "进行中",
+  "billing.batchStatus.COMPLETED": "已完成",
+  "billing.batchStatus.FAILED": "失败",
+  "billing.batchStatus.unknown": "已结算",
+
+  /* ---------------- 计费：请求错误 ---------------- */
+  "billing.requestFailed": "请求失败 ({status})",
+  "billing.changePlanFailed": "无法打开 Shopify 方案页，请重试",
+
+  /* ---------------- 首次扫描说明 ---------------- */
+  "onboarding.title": "首次扫描说明",
+  "onboarding.sectionTitle": "开始前请先了解以下信息",
+  "onboarding.submit": "开始扫描",
+  "onboarding.submitting": "正在启动...",
+  "onboarding.creatingJob": "正在创建扫描任务，请稍候...",
+  "onboarding.error.notAcknowledged": "请先阅读并确认以上说明后再开始扫描。",
+  "onboarding.error.noScope": "请至少选择一个图片类型。",
+  "onboarding.table.imageType": "图片类型",
+  "onboarding.table.description": "说明",
+  "onboarding.notice.scanIntro": "本次扫描将覆盖您店铺中以下四类图片资源：",
+  "onboarding.notice.excluded": "富文本正文中内嵌的图片**不在**本次扫描范围内，不会被读取或处理。",
+  "onboarding.notice.purposeHeading": "用途说明",
+  "onboarding.notice.purposeIntro": "扫描结果将用于以下目的：",
+  "onboarding.notice.purposeIdentify": "• **识别缺失 Alt Text 的图片**，统计各类型图片的补齐情况",
+  "onboarding.notice.purposeDashboard": "• **生成仪表盘视图**，帮助您直观了解哪些图片需要优先处理",
+  "onboarding.notice.purposeFoundation": "• **为后续 AI 生成与写回操作提供数据基础**",
+  "onboarding.notice.purposeNoAds": "扫描结果不会用于任何广告、分析或第三方商业目的。",
+  "onboarding.notice.retentionHeading": "留存期限",
+  "onboarding.notice.retentionIntro": "不同类型的数据，留存规则如下：",
+  "onboarding.notice.retentionDataType": "数据类型",
+  "onboarding.notice.retentionRule": "留存规则",
+  "onboarding.notice.retentionScanCache": "扫描结果缓存",
+  "onboarding.notice.retentionScanCacheRule":
+    "保留最近一次扫描结果；新扫描完成后自动覆盖；卸载 App 时删除",
+  "onboarding.notice.retentionDraft": "AI 生成草稿",
+  "onboarding.notice.retentionDraftRule": "自动保留 30 天，到期后清除",
+  "onboarding.notice.retentionAudit": "写回审计记录",
+  "onboarding.notice.retentionAuditRule": "自动保留 90 天，到期后清除",
+  "onboarding.notice.retentionDecorative": "装饰性图片标记",
+  "onboarding.notice.retentionDecorativeRule":
+    "持久化保存，不自动清除；您可随时手动取消标记",
+  "onboarding.notice.retentionNote": "在留存期内，您可以随时在 App 内查阅以上记录。",
+  "onboarding.notice.aiHeading": "AI 使用边界",
+  "onboarding.notice.aiScanNoAi":
+    "**扫描阶段不会接触任何 AI 服务。**您的图片在扫描过程中不会被发送给任何第三方。",
+  "onboarding.notice.aiWhenClicked":
+    '只有在您**主动点击"生成 Alt Text"**时，系统才会将以下必要信息发送给 AI 服务：',
+  "onboarding.notice.aiDataImageUrl": "• 所选图片的 Shopify 图片 URL",
+  "onboarding.notice.aiDataContext": "• 必要的上下文（如产品名称等关联信息）",
+  "onboarding.notice.aiPromises": "以下事项我们承诺不会发生：",
+  "onboarding.notice.aiPromiseNoDownload": "• 图片原文件不会被下载、存储或长期缓存",
+  "onboarding.notice.aiPromiseNoAutoGenerate": "• AI 生成不会自动触发，始终需要您主动发起",
+  "onboarding.notice.aiPromiseNoAutoWriteback":
+    "• 生成结果不会自动写回店铺，写回前需经过您的预览与确认",
+  "onboarding.notice.aiPromiseNoExistingAlt": "• 本产品不处理已有 Alt Text 的图片",
+  "onboarding.notice.disclaimer":
+    "**重要声明：**AltText Magic 仅帮助您补齐缺失的图片 Alt Text，改善图片层面的无障碍基础，**不替代**整站无障碍审查、法律评估或合规认证。如有相关合规需求，请咨询专业机构。",
+  "onboarding.notice.ack": "我已阅读并理解以上说明，确认可以开始扫描。",
+
+  /* ---------------- 首次扫描：scope 勾选 ---------------- */
+  "onboarding.scope.desc": "选择您希望扫描的图片类型。默认全部选中。",
+  "onboarding.scope.selectAll": "全选",
+  "onboarding.scope.deselectAll": "取消全选",
+  "onboarding.scope.required": "请至少选择一个图片类型，否则无法开始扫描。",
 } as const;
 
 /** 字典 key 的联合类型：组件传错 key 会直接类型报错 */

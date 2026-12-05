@@ -20,6 +20,7 @@ import {
 import { buildAppPath } from "../lib/app-navigation";
 import { extractResponseError, parseJsonResponse } from "../lib/http-error";
 import { SCAN_NOTICE_VERSION } from "../../shared/constants";
+import { useT } from "../i18n/provider";
 
 /** Bootstrap 数据类型（前端需要的子集） */
 interface OnboardingLoaderData {
@@ -51,6 +52,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export default function OnboardingPage() {
+  const t = useT();
   const loaderData = useLoaderData<typeof loader>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -123,14 +125,14 @@ export default function OnboardingPage() {
       await parseJsonResponse<unknown>(response);
       navigate(buildAppPath("/app", location.search));
     } catch {
-      setError("网络错误，请稍后重试");
+      setError(t("common.networkError"));
       setSubmitting(false);
     }
-  }, [canSubmit, scopeFlags, noticeVersion, navigate, location.search]);
+  }, [canSubmit, scopeFlags, noticeVersion, navigate, location.search, t]);
 
   return (
-    <s-page heading="首次扫描说明">
-      <s-section heading="开始前请先了解以下信息">
+    <s-page heading={t("onboarding.title")}>
+      <s-section heading={t("onboarding.sectionTitle")}>
         <s-stack direction="block" gap="base">
           {/* 扫描说明内容 */}
           <ScanNotice
@@ -155,12 +157,12 @@ export default function OnboardingPage() {
           {/* 校验提示 */}
           {!acknowledged && (
             <s-box padding="small" background="strong" borderRadius="base">
-              <s-text tone="caution">请先阅读并确认以上说明后再开始扫描。</s-text>
+              <s-text tone="caution">{t("onboarding.error.notAcknowledged")}</s-text>
             </s-box>
           )}
           {acknowledged && !hasAnyScope && (
             <s-box padding="small" background="strong" borderRadius="base">
-              <s-text tone="caution">请至少选择一个图片类型。</s-text>
+              <s-text tone="caution">{t("onboarding.error.noScope")}</s-text>
             </s-box>
           )}
 
@@ -169,13 +171,13 @@ export default function OnboardingPage() {
               type="button"
               onClick={handleSubmit}
               disabled={!canSubmit}
-              aria-label="开始扫描"
+              aria-label={t("onboarding.submit")}
               style={submitButtonStyle}
             >
-              {submitting ? "正在启动..." : "开始扫描"}
+              {submitting ? t("onboarding.submitting") : t("onboarding.submit")}
             </button>
             {submitting && (
-              <s-text tone="neutral">正在创建扫描任务，请稍候...</s-text>
+              <s-text tone="neutral">{t("onboarding.creatingJob")}</s-text>
             )}
           </s-stack>
         </s-stack>

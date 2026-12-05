@@ -147,6 +147,40 @@ export function formatNumber(value: number, locale: Locale = DEFAULT_LOCALE): st
   return value.toLocaleString(locale);
 }
 
+/** 货币格式化器缓存：key 为「语言|币种」，避免每次渲染重复构造 Intl 实例 */
+const currencyFormatters = new Map<string, Intl.NumberFormat>();
+
+/**
+ * 把最小货币单位（如美分）格式化为该语言下的货币字符串。
+ *
+ * Shopify 计费统一以 USD 结算，币种不可由店铺配置，所以这里只让 locale 决定
+ * 符号与小数分隔符（zh-CN → `US$4.99`，en → `$4.99`），不涉及汇率换算。
+ *
+ * @param cents 最小货币单位金额（如 499 表示 4.99 美元）
+ * @param locale 输出语言，默认取 i18n 默认语言
+ * @param currency ISO 4217 币种代码，默认 USD
+ */
+export function formatCurrencyFromCents(
+  cents: number,
+  locale: Locale = DEFAULT_LOCALE,
+  currency = "USD",
+): string {
+  const cacheKey = `${locale}|${currency}`;
+  let formatter = currencyFormatters.get(cacheKey);
+
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    currencyFormatters.set(cacheKey, formatter);
+  }
+
+  return formatter.format(cents / 100);
+}
+
 /** 模型完整名称到简短显示名称的映射规则 */
 const MODEL_DISPLAY_RULES: Array<[pattern: RegExp, replacement: string]> = [
   [/nvidia\/nemotron-3-nano-omni-30b-a3b-reasoning:free$/, "nemotron-nano-30b"],

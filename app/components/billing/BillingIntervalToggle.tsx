@@ -3,6 +3,8 @@
  * Purpose: 月付/年付切换按钮组。
  */
 import type { BillingInterval } from './types';
+import { useT } from '../../i18n/provider';
+import type { MessageKey } from '../../i18n/messages/zh-CN';
 
 interface BillingIntervalToggleProps {
   /** 当前选中的周期 */
@@ -13,9 +15,16 @@ interface BillingIntervalToggleProps {
   disabled?: boolean;
 }
 
-const INTERVAL_OPTIONS: { value: BillingInterval; label: string }[] = [
-  { value: 'MONTHLY', label: '月付' },
-  { value: 'ANNUAL', label: '年付' },
+/**
+ * 年付相对月付的折扣（营销文案，与各档位实际价差一致：
+ * STARTER 4.99→3.49、GROWTH 9.99→6.99、PRO 14.99→10.49、MAX 24.99→17.49，均为 -30%）。
+ */
+const ANNUAL_DISCOUNT_PERCENT = 30;
+
+/** 选项文案用 i18n key，渲染时再翻译 */
+const INTERVAL_OPTIONS: ReadonlyArray<{ value: BillingInterval; labelKey: MessageKey }> = [
+  { value: 'MONTHLY', labelKey: 'billing.interval.MONTHLY' },
+  { value: 'ANNUAL', labelKey: 'billing.interval.ANNUAL' },
 ];
 
 export function BillingIntervalToggle({
@@ -23,6 +32,8 @@ export function BillingIntervalToggle({
   onChange,
   disabled = false,
 }: BillingIntervalToggleProps) {
+  const t = useT();
+
   return (
     <div style={{ marginBottom: '16px' }}>
       <s-stack direction="inline" gap="small">
@@ -54,7 +65,7 @@ export function BillingIntervalToggle({
                 transition: 'all 0.15s ease',
               }}
             >
-              {option.label}
+              {t(option.labelKey)}
               {option.value === 'ANNUAL' && (
                 <span
                   style={{
@@ -70,7 +81,7 @@ export function BillingIntervalToggle({
                       : 'var(--p-color-text-secondary, #6d7175)',
                   }}
                 >
-                  省30%
+                  {t('billing.interval.saveBadge', { percent: ANNUAL_DISCOUNT_PERCENT })}
                 </span>
               )}
             </button>

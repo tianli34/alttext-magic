@@ -207,12 +207,18 @@ export default function AppSettingsPage() {
                     borderRadius="base"
                     background={scopeFlags[flag] ? "subdued" : "base"}
                   >
+                    {/*
+                      布局用 label 自身的 grid（而不是再套一层 div）：
+                      jsx-a11y 的 label-has-associated-control 只往下看 2 层，
+                      多套一层容器会让「文案来自字典」被判成没有可访问文本。
+                    */}
                     <label
                       htmlFor={`scope-flag-${flag}`}
                       style={{
-                        display: "flex",
+                        display: "grid",
+                        gridTemplateColumns: "auto 1fr",
+                        columnGap: "0.5rem",
                         alignItems: "center",
-                        gap: "0.5rem",
                         cursor: "pointer",
                       }}
                     >
@@ -223,13 +229,10 @@ export default function AppSettingsPage() {
                         onChange={() => handleToggle(flag)}
                         style={{ minWidth: "1rem", minHeight: "1rem" }}
                       />
-                      <div>
-                        <strong>{labelKey ? t(labelKey) : flag}</strong>
-                        <br />
-                        <span style={{ fontSize: "0.85em", color: "#6d7175" }}>
-                          {descriptionKey ? t(descriptionKey) : ""}
-                        </span>
-                      </div>
+                      <strong>{labelKey ? t(labelKey) : flag}</strong>
+                      <span style={{ gridColumn: 2, fontSize: "0.85em", color: "#6d7175" }}>
+                        {descriptionKey ? t(descriptionKey) : ""}
+                      </span>
                     </label>
                   </s-box>
                   );

@@ -13,21 +13,28 @@ import {
   type ScopeFlagState,
   SCOPE_FLAG_ORDER,
 } from "../../lib/scope-utils";
+import { useT } from "../../i18n/provider";
+import type { MessageKey } from "../../i18n/messages/zh-CN";
 
-/** scope flag 到中文标签的映射 */
-const SCOPE_LABELS: Record<ScopeFlag, string> = {
-  PRODUCT_MEDIA: "产品媒体",
-  FILES: "文件库图片",
-  COLLECTION_IMAGE: "集合封面图",
-  ARTICLE_IMAGE: "文章封面图",
+/**
+ * scope flag 到字典 key 的映射。
+ *
+ * 与「设置」页共用同一组 key（`settings.scope.*` / `settings.scopeDesc.*`）：
+ * 两处描述的是同一批图片资源，共用可以避免中英文案各自漂移。
+ */
+const SCOPE_LABEL_KEYS: Record<ScopeFlag, MessageKey> = {
+  PRODUCT_MEDIA: "settings.scope.PRODUCT_MEDIA",
+  FILES: "settings.scope.FILES",
+  COLLECTION_IMAGE: "settings.scope.COLLECTION_IMAGE",
+  ARTICLE_IMAGE: "settings.scope.ARTICLE_IMAGE",
 };
 
-/** scope flag 到描述的映射 */
-const SCOPE_DESCRIPTIONS: Record<ScopeFlag, string> = {
-  PRODUCT_MEDIA: "产品页面的所有图片与媒体文件",
-  FILES: "店铺文件库中上传的通用素材与营销图",
-  COLLECTION_IMAGE: "各集合的横幅与封面图片",
-  ARTICLE_IMAGE: "博客文章的封面图片",
+/** scope flag 到描述的字典 key */
+const SCOPE_DESCRIPTION_KEYS: Record<ScopeFlag, MessageKey> = {
+  PRODUCT_MEDIA: "settings.scopeDesc.PRODUCT_MEDIA",
+  FILES: "settings.scopeDesc.FILES",
+  COLLECTION_IMAGE: "settings.scopeDesc.COLLECTION_IMAGE",
+  ARTICLE_IMAGE: "settings.scopeDesc.ARTICLE_IMAGE",
 };
 
 export interface ScopeSelectorProps {
@@ -44,6 +51,8 @@ export function ScopeSelector({
   onChange,
   disabled = false,
 }: ScopeSelectorProps) {
+  const t = useT();
+
   const quickActionButtonStyle: React.CSSProperties = {
     padding: "0.5rem 0.875rem",
     border: "1px solid var(--p-color-border)",
@@ -93,13 +102,16 @@ export function ScopeSelector({
       <s-stack direction="block" gap="base">
         {/* 标题行 */}
         <s-stack direction="block" gap="small">
-          <s-heading>扫描范围</s-heading>
+          <s-heading>{t("settings.scanScope")}</s-heading>
           <s-text tone="neutral">
-            （已选 {enabledCount}/{SCOPE_FLAG_ORDER.length}）
+            （{t("settings.scopeSelected", {
+              enabled: enabledCount,
+              total: SCOPE_FLAG_ORDER.length,
+            })}）
           </s-text>
         </s-stack>
 
-        <s-text>选择您希望扫描的图片类型。默认全部选中。</s-text>
+        <s-text>{t("onboarding.scope.desc")}</s-text>
 
         {/* 全选/取消全选快捷操作 */}
         <s-stack direction="inline" gap="small">
@@ -109,7 +121,7 @@ export function ScopeSelector({
             disabled={disabled}
             style={quickActionButtonStyle}
           >
-            全选
+            {t("onboarding.scope.selectAll")}
           </button>
           <button
             type="button"
@@ -117,7 +129,7 @@ export function ScopeSelector({
             disabled={disabled}
             style={quickActionButtonStyle}
           >
-            取消全选
+            {t("onboarding.scope.deselectAll")}
           </button>
         </s-stack>
 
@@ -131,28 +143,34 @@ export function ScopeSelector({
               borderRadius="base"
               background={scopeFlags[flag] ? "subdued" : "base"}
             >
+              {/*
+                布局用 label 自身的 grid（而不是再套一层 div）：
+                jsx-a11y 的 label-has-associated-control 只往下看 2 层，
+                多套一层容器会让「文案来自字典」被判成没有可访问文本。
+                网格：第 1 列复选框，第 2 列上标题下描述。
+              */}
               <label
+                htmlFor={`onboarding-scope-${flag}`}
                 style={{
-                  display: "flex",
+                  display: "grid",
+                  gridTemplateColumns: "auto 1fr",
+                  columnGap: "0.5rem",
                   alignItems: "center",
-                  gap: "0.5rem",
                   cursor: disabled ? "not-allowed" : "pointer",
                 }}
               >
                 <input
+                  id={`onboarding-scope-${flag}`}
                   type="checkbox"
                   checked={scopeFlags[flag]}
                   onChange={() => handleToggle(flag)}
                   disabled={disabled}
                   style={{ minWidth: "1rem", minHeight: "1rem" }}
                 />
-                <div>
-                  <strong>{SCOPE_LABELS[flag]}</strong>
-                  <br />
-                  <span style={{ fontSize: "0.85em", color: "#6d7175" }}>
-                    {SCOPE_DESCRIPTIONS[flag]}
-                  </span>
-                </div>
+                <strong>{t(SCOPE_LABEL_KEYS[flag])}</strong>
+                <span style={{ gridColumn: 2, fontSize: "0.85em", color: "#6d7175" }}>
+                  {t(SCOPE_DESCRIPTION_KEYS[flag])}
+                </span>
               </label>
             </s-box>
           ))}
@@ -161,7 +179,7 @@ export function ScopeSelector({
         {/* 未选择任何 scope 时的提示 */}
         {!hasAnySelected && (
           <s-box padding="small" background="subdued" borderRadius="base">
-            <s-text tone="warning">请至少选择一个图片类型，否则无法开始扫描。</s-text>
+            <s-text tone="warning">{t("onboarding.scope.required")}</s-text>
           </s-box>
         )}
       </s-stack>

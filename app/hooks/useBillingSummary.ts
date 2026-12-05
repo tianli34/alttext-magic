@@ -8,6 +8,7 @@ import {
   extractResponseError,
   parseJsonResponse,
 } from '../lib/http-error';
+import { useT } from '../i18n/provider';
 
 interface UseBillingSummaryResult {
   /** 计费摘要数据 */
@@ -21,35 +22,37 @@ interface UseBillingSummaryResult {
 }
 
 export function useBillingSummary(): UseBillingSummaryResult {
+  const t = useT();
   const [data, setData] = useState<BillingSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const fetchSummary = useCallback(async (signal: AbortSignal) => {
-    setLoading(true);
-    setError(null);
+  const fetchSummary = useCallback(
+    async (signal: AbortSignal) => {
+      setLoading(true);
+      setError(null);
 
-    try {
-      const response = await fetch('/api/billing/summary', { signal });
+      try {
+        const response = await fetch('/api/billing/summary', { signal });
 
-      if (!response.ok) {
-        throw new Error(await extractResponseError(response));
+        if (!response.ok) {
+          throw new Error(await extractResponseError(response));
+        }
+
+        const result = await parseJsonResponse<BillingSummaryResponse>(response);
+        setData(result);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        setError(err instanceof Error ? err.message : t('common.loadFailed'));
+      } finally {
+        setLoading(false);
       }
-
-      const result = await parseJsonResponse<BillingSummaryResponse>(response);
-      setData(result);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return;
-      }
-      setError(
-        err instanceof Error ? err.message : '加载失败，请刷新页面重试',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [t],
+  );
 
   useEffect(() => {
     const controller = new AbortController();

@@ -20,8 +20,10 @@ import { BillingIntervalToggle } from '../components/billing/BillingIntervalTogg
 import { PlanCard } from '../components/billing/PlanCard';
 import planGridStyles from '../components/billing/BillingGrid.module.css';
 import type { BillingInterval, PlanKey } from '../components/billing/types';
+import { useT } from '../i18n/provider';
 
 export default function AppBillingPage() {
+  const t = useT();
   const { data, loading, error, refresh } = useBillingSummary();
   const { changing, changeError, changePlan } = useChangePlan();
 
@@ -92,8 +94,8 @@ export default function AppBillingPage() {
   /* ---------------------------------------------------------------- */
   if (loading && !data) {
     return (
-      <s-page heading="Billing">
-        <s-section heading="加载中">
+      <s-page heading={t('billing.title')}>
+        <s-section heading={t('billing.loadingSection')}>
           <s-box
             padding="base"
             borderRadius="base"
@@ -101,7 +103,7 @@ export default function AppBillingPage() {
             background="subdued"
           >
             <s-stack direction="block" gap="base">
-              <s-text>正在加载计费信息…</s-text>
+              <s-text>{t('billing.loading')}</s-text>
               {/* 骨架占位 */}
               <div
                 style={{
@@ -142,8 +144,8 @@ export default function AppBillingPage() {
   /* ---------------------------------------------------------------- */
   if (error && !data) {
     return (
-      <s-page heading="Billing">
-        <s-section heading="加载失败">
+      <s-page heading={t('billing.title')}>
+        <s-section heading={t('billing.loadFailedSection')}>
           <s-box
             padding="base"
             borderRadius="base"
@@ -168,7 +170,7 @@ export default function AppBillingPage() {
                   cursor: 'pointer',
                 }}
               >
-                重试
+                {t('common.retry')}
               </button>
             </s-stack>
           </s-box>
@@ -182,17 +184,15 @@ export default function AppBillingPage() {
   /* ---------------------------------------------------------------- */
   if (!data) {
     return (
-      <s-page heading="Billing">
-        <s-section heading="暂无数据">
+      <s-page heading={t('billing.title')}>
+        <s-section heading={t('billing.emptySection')}>
           <s-box
             padding="base"
             borderRadius="base"
             borderWidth="base"
             background="subdued"
           >
-            <s-text tone="neutral">
-              暂无计费信息，请稍后再试。
-            </s-text>
+            <s-text tone="neutral">{t('billing.empty')}</s-text>
           </s-box>
         </s-section>
       </s-page>
@@ -210,7 +210,7 @@ export default function AppBillingPage() {
   );
 
   return (
-    <s-page heading="Billing">
+    <s-page heading={t('billing.title')}>
       {/* 全局错误提示 */}
       {(changeError) && (
         <s-section>
@@ -236,17 +236,14 @@ export default function AppBillingPage() {
             borderWidth="base"
             background="subdued"
           >
-            <s-text>正在同步你在 Shopify 中选择的方案…</s-text>
+            <s-text>{t('billing.syncHint')}</s-text>
           </s-box>
         </s-section>
       )}
 
       {/* 1. 计划选择 */}
-      <s-section heading="选择计划">
-        <s-text tone="neutral">
-          方案由 Shopify 托管管理：点击下方任一方案将跳转到 Shopify
-          方案页完成确认，返回后本页会自动同步最新订阅状态。
-        </s-text>
+      <s-section heading={t('billing.selectPlan')}>
+        <s-text tone="neutral">{t('billing.selectPlan.desc')}</s-text>
 
         <BillingIntervalToggle
           value={displayInterval}
@@ -271,12 +268,12 @@ export default function AppBillingPage() {
       </s-section>
 
       {/* 2. 当前计划与配额 */}
-      <s-section heading="当前计划与配额">
+      <s-section heading={t('billing.currentPlanAndQuota')}>
         <QuotaBreakdown data={data} />
       </s-section>
 
       {/* 3. 额度明细（来源 + 流水） */}
-      <s-section heading="额度明细">
+      <s-section heading={t('billing.ledger')}>
         <CreditLedger />
       </s-section>
     </s-page>
