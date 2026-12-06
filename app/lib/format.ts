@@ -73,6 +73,27 @@ export function formatRelativeTime(
 }
 
 /**
+ * 按 `YYYY-MM-DD` 拼日期部分。
+ *
+ * 不能直接对 `Intl` 的输出做 `/` → `-` 替换：`en-US` 的日期顺序是 `MM/DD/YYYY`，
+ * 替换后成了 `12-06-2026`，与中文的 `2026-12-06` 形似而含义不同，跨语言会误读。
+ * 这里用 `formatToParts` 取出年/月/日再按固定顺序拼，locale 只影响数字字形。
+ */
+function isoDatePart(date: Date, timezone: string, locale: Locale): string {
+  const parts = new Intl.DateTimeFormat(locale, {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  const valueOf = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((part) => part.type === type)?.value ?? "";
+
+  return `${valueOf("year")}-${valueOf("month")}-${valueOf("day")}`;
+}
+
+/**
  * 将 ISO 日期字符串格式化为可读日期（YYYY-MM-DD 形态）。
  *
  * @param dateStr ISO 8601 日期字符串
@@ -84,18 +105,14 @@ export function formatDate(
   timezone: string,
   locale: Locale = DEFAULT_LOCALE,
 ): string {
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .format(new Date(dateStr))
-    .replace(/\//g, "-");
+  return isoDatePart(new Date(dateStr), timezone, locale);
 }
 
 /**
- * 将 ISO 日期字符串格式化为可读日期时间。
+ * 将 ISO 日期字符串格式化为可读日期时间（`YYYY-MM-DD HH:mm`）。
+ *
+ * 时间部分保留该语言的原生表示（中文 24 小时制 `14:30`，英文 12 小时制 `2:30 PM`），
+ * 只有日期部分固定为 ISO 顺序。
  *
  * @param dateStr ISO 8601 日期字符串
  * @param timezone IANA 时区（如 "UTC"）
@@ -106,16 +123,14 @@ export function formatDateTime(
   timezone: string,
   locale: Locale = DEFAULT_LOCALE,
 ): string {
-  return new Intl.DateTimeFormat(locale, {
+  const date = new Date(dateStr);
+  const time = new Intl.DateTimeFormat(locale, {
     timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  })
-    .format(new Date(dateStr))
-    .replace(/\//g, "-");
+  }).format(date);
+
+  return `${isoDatePart(date, timezone, locale)} ${time}`;
 }
 
 /**

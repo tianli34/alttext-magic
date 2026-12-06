@@ -19,6 +19,24 @@ const MESSAGES: Partial<Record<Locale, Partial<Record<MessageKey, string>>>> = {
   "zh-CN": zhCN,
 };
 
+/**
+ * 该语言是否已登记字典。
+ *
+ * 存在意义：`SUPPORTED_LOCALES` 里加了语言却忘了在 MESSAGES 登记时，
+ * 翻译会静默回退到默认语言（页面看起来「没生效」而不是报错），
+ * 由 tests/unit/i18n 用它卡住这种漏项。
+ */
+export function hasDictionary(locale: Locale): boolean {
+  return MESSAGES[locale] !== undefined;
+}
+
+/** 某个语言缺失的 key（用于翻译进度自检；默认语言自身不会缺） */
+export function missingMessageKeys(locale: Locale): MessageKey[] {
+  const dictionary = MESSAGES[locale];
+  const baseKeys = Object.keys(MESSAGES[DEFAULT_LOCALE] ?? {}) as MessageKey[];
+  return baseKeys.filter((key) => dictionary?.[key] === undefined);
+}
+
 /** 插值变量类型 */
 export type TranslationVars = Record<string, string | number>;
 

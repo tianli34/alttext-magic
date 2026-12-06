@@ -27,28 +27,46 @@ export function isSupportedLocale(value: string): value is Locale {
 }
 
 /**
+ * 在受支持语言里查找匹配项，认不出时返回 null（不做默认回退）。
+ *
+ * 匹配顺序：
+ * 1. 精确匹配（忽略大小写与 `_`/`-` 差异）：`zh_CN` → `zh-CN`；
+ * 2. 同主语言子标签（BCP 47 第一段相同）：`zh-Hans` / `zh-TW` → 已注册的 zh 系语言。
+ *    如果将来同时注册 `zh-CN` 与 `zh-TW`，精确匹配会让 `zh-TW` 命中自己，
+ *    `zh-Hans` 这类没有对应注册项的写法才落到第一个 zh 系语言。
+ *
+ * 之所以不硬编码语言名：新增语言时只改 `SUPPORTED_LOCALES` 与字典，
+ * 解析规则应自动跟随，而不是每加一种语言就回来改 if 分支。
+ */
+function matchLocale(raw: string): Locale | null {
+  const normalized = raw.trim().replace(/_/g, "-").toLowerCase();
+  if (!normalized) return null;
+
+  const exact = SUPPORTED_LOCALES.find((locale) => locale.toLowerCase() === normalized);
+  if (exact) return exact;
+
+  const primary = normalized.split("-")[0];
+  return (
+    SUPPORTED_LOCALES.find(
+      (locale) => locale.toLowerCase().split("-")[0] === primary,
+    ) ?? null
+  );
+}
+
+/**
  * 把任意来源的语言标识（`zh-CN` / `zh` / `zh-Hans` / `en-US` / `zh_CN`）归一为受支持的语言。
  *
- * - `zh`, `zh-CN`, `zh-Hans`, `zh-TW`, `zh_CN` 等一律归到 `zh-CN`
- *   （繁体暂时也用简体文案，等 zh-TW 字典补齐后再拆分）；
- * - 其它语言当前回退到默认语言。
+ * - 能与受支持语言对上（含同主语言）就返回对应项；
+ * - 认不出的语言回退到默认语言。
  */
 export function resolveLocale(raw: string | null | undefined): Locale {
   if (!raw) return DEFAULT_LOCALE;
-
-  // 统一分隔符并按 BCP 47 取主语言子标签
-  const normalized = raw.trim().replace(/_/g, "-").toLowerCase();
-  const primary = normalized.split("-")[0];
-
-  if (primary === "zh") return "zh-CN";
-  if (isSupportedLocale(raw)) return raw;
-
-  return DEFAULT_LOCALE;
+  return matchLocale(raw) ?? DEFAULT_LOCALE;
 }
 
 /**
  * 从 `Accept-Language` 头解析出受支持的语言（用于服务端首屏兜底）。
- * 按 q 值降序取第一个能识别到受支持主语言的条目。
+ * 按 q 值降序取第一个能识别到受支持语言的条目。
  */
 export function resolveLocaleFromAcceptLanguage(header: string | null): Locale {
   if (!header) return DEFAULT_LOCALE;
@@ -65,11 +83,9 @@ export function resolveLocaleFromAcceptLanguage(header: string | null): Locale {
     .sort((a, b) => b.q - a.q);
 
   for (const entry of entries) {
-    const locale = resolveLocale(entry.tag);
-    // resolveLocale 对未知语言会返回默认语言，这里只在真的认得出时采用
-    if (entry.tag.replace(/_/g, "-").toLowerCase().startsWith("zh")) {
-      return locale;
-    }
+    // matchLocale 返回 null 表示认不出，此时继续看下一个条目，不能拿默认语言冒充命中
+    const matched = matchLocale(entry.tag);
+    if (matched) return matched;
   }
 
   return DEFAULT_LOCALE;

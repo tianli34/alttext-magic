@@ -4,9 +4,10 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { createTranslator, translate } from "../../../app/i18n";
+import { createTranslator, hasDictionary, missingMessageKeys, translate } from "../../../app/i18n";
 import {
   DEFAULT_LOCALE,
+  SUPPORTED_LOCALES,
   resolveLocale,
   resolveLocaleFromAcceptLanguage,
   LOCALE_COOKIE,
@@ -20,6 +21,7 @@ describe("resolveLocale", () => {
     ["zh_CN", "zh-CN"],
     ["zh-Hans", "zh-CN"],
     ["zh-TW", "zh-CN"],
+    ["zh-Hant-HK", "zh-CN"],
     ["ZH-cn", "zh-CN"],
     ["  zh-CN  ", "zh-CN"],
   ])("%s → %s", (raw, expected) => {
@@ -51,6 +53,17 @@ describe("resolveLocaleFromAcceptLanguage", () => {
   it("无中文条目或空头时回退默认", () => {
     expect(resolveLocaleFromAcceptLanguage("en-US,en;q=0.9")).toBe(DEFAULT_LOCALE);
     expect(resolveLocaleFromAcceptLanguage(null)).toBe(DEFAULT_LOCALE);
+  });
+});
+
+describe("字典登记完整性", () => {
+  it("SUPPORTED_LOCALES 里每种语言都必须登记字典", () => {
+    const missing = SUPPORTED_LOCALES.filter((locale) => !hasDictionary(locale));
+    expect(missing).toEqual([]);
+  });
+
+  it("默认语言自身不能缺 key（否则回退链断在 key 本身上）", () => {
+    expect(missingMessageKeys(DEFAULT_LOCALE)).toEqual([]);
   });
 });
 
