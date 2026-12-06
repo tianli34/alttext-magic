@@ -43,6 +43,8 @@
 ### 已知陷阱（本项目）
 
 - 列表滚动发生在**内层容器**，`IntersectionObserver` + `rootMargin` 的提前量会被祖先 overflow 裁剪吃掉，永远只在贴底时触发。提前加载一律用 `app/lib/scroll-prefetch.ts` 的 `getDistanceToVisibleBottom()` 几何测量（`getBoundingClientRect` 不受裁剪影响），滚动通知在 `document` 上用捕获阶段监听。
+- **React 19 起 JSX 类型只走 `React.JSX`，全局 `JSX` 命名空间不再参与检查。** Polaris Web Components 的 `s-*` 元素由 `@shopify/polaris-types`（以及 `@shopify/app-bridge-types`）声明在**全局** `JSX.IntrinsicElements` 上，必须在 `app/globals.d.ts` 里把它桥接进 `react` 模块的 `JSX`；不桥接会让所有 `s-*` 元素属性集体报 TS2322。官方类型包未收录的 `s-toast` 也在同一文件手写声明。
+- **React 19 的 `useRef<T>(null)` 返回 `RefObject<T | null>`**（React 18 返回 `RefObject<T>`）。凡是把 ref 当 prop 往下传的类型，都要写成 `RefObject<T | null>`，否则报 TS2322。
 
 ## 编码规范
 

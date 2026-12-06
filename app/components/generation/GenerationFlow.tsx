@@ -73,7 +73,7 @@ interface GenerationFlowProps {
   /** 左侧浮层宽度（px，已按仪表盘左侧可用留白收敛，由 useSidePanelRail 计算） */
   sidePanelWidth?: number;
   /** 浮层元素 ref：供 useSidePanelRail 实测真实右边缘做闭环校正 */
-  sidePanelRef?: RefObject<HTMLDivElement>;
+  sidePanelRef?: RefObject<HTMLDivElement | null>;
   /** 确认并启动生成 */
   onConfirmAndStart: () => void;
   /** 取消 */
@@ -195,7 +195,7 @@ interface SidePanelProps {
   /** 浮层宽度（px），已按仪表盘左侧可用留白收敛 */
   width: number;
   /** 浮层元素 ref（供调用方实测真实右边缘做闭环校正） */
-  panelRef?: RefObject<HTMLDivElement>;
+  panelRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }
 
@@ -442,7 +442,7 @@ interface ProgressModalProps {
   /** 浮层宽度（px） */
   width: number;
   /** 浮层元素 ref（供调用方实测真实右边缘做闭环校正） */
-  panelRef?: RefObject<HTMLDivElement>;
+  panelRef?: RefObject<HTMLDivElement | null>;
 }
 
 function ProgressModal({
@@ -527,7 +527,7 @@ interface WritebackProgressViewProps {
   /** 浮层宽度（px） */
   width: number;
   /** 浮层元素 ref（供调用方实测真实右边缘做闭环校正） */
-  panelRef?: RefObject<HTMLDivElement>;
+  panelRef?: RefObject<HTMLDivElement | null>;
 }
 
 function WritebackProgressView({

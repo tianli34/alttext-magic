@@ -30,9 +30,9 @@ const MAX_CORRECTIONS = 6;
 
 export interface SidePanelRail {
   /** 需绑定到仪表盘内容容器的 ref（用于测量内容真实左边缘） */
-  anchorRef: RefObject<HTMLDivElement>;
+  anchorRef: RefObject<HTMLDivElement | null>;
   /** 需绑定到浮层元素的 ref（用于测量浮层真实右边缘） */
-  panelRef: RefObject<HTMLDivElement>;
+  panelRef: RefObject<HTMLDivElement | null>;
   /** 浮层实际宽度（px，已按可用留白收敛） */
   panelWidth: number;
 }
