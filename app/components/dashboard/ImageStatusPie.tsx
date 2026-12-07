@@ -1,14 +1,19 @@
 /**
  * File: app/components/dashboard/ImageStatusPie.tsx
- * Purpose: 仪表盘图片状态分布饼状图。
- *          汇总所有分组的 5 类图片数据：
- *            - PENDING_GENERATION（待生成）
- *            - GENERATING（生成中）
- *            - WRITEBACK_PENDING（待写回）
- *            - HAS_ALT（已有 Alt）
- *            - DECORATIVE_SKIPPED（装饰性跳过）
- *          以纯 SVG 饼状图展示各自占比，取代原分组统计卡片。
- *          不依赖任何图表库，完全自包含；文案与数字格式走 i18n。
+ * Purpose: 仪表盘图片状态可视化，按扫描状态切换两种形态。
+ *
+ *  1. 扫描进行中（isScanning = true）
+ *     —— 只渲染「缺 Alt 数 / 图片总数」的单值进度环（无需等扫描结束就能看到缺口规模）。
+ *        「缺 Alt」取 unprocessed：alt 为空且未被标记为装饰性，
+ *        与 hasAlt / decorative 互斥且互补（total = hasAlt + decorative + unprocessed），
+ *        因此天然排除装饰性图片。
+ *        有 Alt 与装饰性两类在扫描期间不展示进度——扫描未发布前它们没有可信的进度口径，
+ *        展示只会给出「已扫到多少有 alt」的假进度。
+ *
+ *  2. 扫描结束
+ *     —— 渲染「缺 Alt / 有 Alt / 装饰性」三分类饼图（合计 = 图片总数）。
+ *
+ * 纯 SVG 实现，不依赖图表库；文案与数字格式走 i18n。
  */
 
 import { useMemo } from "react";
@@ -24,18 +29,18 @@ export interface ImageGroupStats {
   hasAlt: number;
   altGap: number;
   decorative: number;
+  /** 缺 Alt：alt 为空且未标记装饰性（不看 candidate 状态） */
+  unprocessed: number;
   pending: number;
   generating: number;
   generated: number;
 }
 
-/** 5 类状态元信息（数组顺序即图例与扇区顺序）；label 用 i18n key 而非硬编码文案 */
+/** 饼图三类状态元信息（数组顺序即图例与扇区顺序）；label 用 i18n key 而非硬编码文案 */
 const STATUS_META = [
-  { key: "PENDING_GENERATION", labelKey: "pie.status.pending", color: "#ffc453" },
-  { key: "GENERATING", labelKey: "pie.status.generating", color: "#8a5cf6" },
-  { key: "WRITEBACK_PENDING", labelKey: "pie.status.writeback", color: "#2c6ecb" },
+  { key: "MISSING_ALT", labelKey: "pie.status.missingAlt", color: "#e58b00" },
   { key: "HAS_ALT", labelKey: "pie.status.hasAlt", color: "#50b83c" },
-  { key: "DECORATIVE_SKIPPED", labelKey: "pie.status.decorative", color: "#919eab" },
+  { key: "DECORATIVE", labelKey: "pie.status.decorative", color: "#919eab" },
 ] as const satisfies ReadonlyArray<{
   key: string;
   labelKey: MessageKey;
@@ -44,9 +49,14 @@ const STATUS_META = [
 
 type StatusKey = (typeof STATUS_META)[number]["key"];
 
+/** 缺 Alt 的扇区/进度弧颜色（与 STATUS_META 第一项保持一致，扫描态与结果态视觉连续） */
+const MISSING_ALT_COLOR = STATUS_META[0].color;
+
 interface ImageStatusPieProps {
   /** 各分组统计数据（来自 GET /api/dashboard） */
   groups: ImageGroupStats[];
+  /** 是否正在全量扫描：为 true 时只展示「缺 Alt 数 / 图片总数」进度环 */
+  isScanning?: boolean;
 }
 
 /* ---------------------------------------------------------------- */
@@ -88,38 +98,234 @@ function buildSlicePath(
 }
 
 /* ---------------------------------------------------------------- */
-/*  饼状图组件                                                        */
+/*  扫描中的进度环几何                                                */
 /* ---------------------------------------------------------------- */
 
-export function ImageStatusPie({ groups }: ImageStatusPieProps) {
+const RING_SIZE = 220;
+const RING_STROKE = 24;
+const RING_CENTER = RING_SIZE / 2;
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+/* ---------------------------------------------------------------- */
+/*  扫描中：缺 Alt / 图片总数 进度环                                   */
+/* ---------------------------------------------------------------- */
+
+interface ScanProgressRingProps {
+  /** 缺 Alt 数（已排除装饰性图片） */
+  missingAlt: number;
+  /** 图片总数 */
+  total: number;
+}
+
+/**
+ * 扫描期间的单值进度环。
+ *
+ * 弧形占比 = 缺 Alt 数 / 图片总数，环心直接给出这两个数字与百分比；
+ * 有 Alt、装饰性两类不参与（扫描未完成时不展示它们的进度）。
+ */
+function ScanProgressRing({ missingAlt, total }: ScanProgressRingProps) {
   const t = useT();
   const locale = useLocale();
 
-  // 汇总 5 类数量
+  // 扫描首轮尚无已发布数据时，分母为 0：环留空并提示正在收集，不伪造百分比
+  const hasData = total > 0;
+  const fraction = hasData ? Math.min(1, missingAlt / total) : 0;
+  const percent = Math.round(fraction * 100);
+  const dashOffset = RING_CIRCUMFERENCE * (1 - fraction);
+
+  const ariaLabel = hasData
+    ? t("pie.scan.ariaLabel", {
+        missing: formatNumber(missingAlt, locale),
+        total: formatNumber(total, locale),
+        percent,
+      })
+    : t("pie.scan.collectingA11y");
+
+  return (
+    <s-box padding="base" borderRadius="base" borderWidth="base">
+      <s-stack direction="block" gap="base">
+        <s-heading>{t("pie.title")}</s-heading>
+
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "1.5rem",
+            alignItems: "center",
+          }}
+        >
+          {/* 进度环（纯 SVG，strokeDashoffset 变化走 CSS 过渡，数值刷新时平滑推进） */}
+          <div
+            style={{
+              position: "relative",
+              width: RING_SIZE,
+              height: RING_SIZE,
+              flexShrink: 0,
+            }}
+          >
+            <svg
+              width={RING_SIZE}
+              height={RING_SIZE}
+              viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+              role="img"
+              aria-label={ariaLabel}
+            >
+              {/* 底环 */}
+              <circle
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={RING_RADIUS}
+                fill="none"
+                stroke="var(--p-color-bg-fill-secondary, #e3e4e8)"
+                strokeWidth={RING_STROKE}
+              />
+              {/* 缺 Alt 弧：从 12 点方向顺时针，长度 = 缺 Alt 数 / 图片总数。
+                  dashoffset 用内联样式而非 presentation attribute，
+                  保证数值刷新时 CSS transition 能平滑推进（属性值不参与过渡） */}
+              <circle
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={RING_RADIUS}
+                fill="none"
+                stroke={MISSING_ALT_COLOR}
+                strokeWidth={RING_STROKE}
+                transform={`rotate(-90 ${RING_CENTER} ${RING_CENTER})`}
+                style={{
+                  strokeDasharray: RING_CIRCUMFERENCE,
+                  strokeDashoffset: dashOffset,
+                  transition: "stroke-dashoffset 600ms ease",
+                }}
+              />
+            </svg>
+
+            {/* 环心文案：缺 Alt 数 / 图片总数 */}
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.125rem",
+                textAlign: "center",
+                padding: `${RING_STROKE}px`,
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: "0.8125rem",
+                  lineHeight: 1.2,
+                  color: "var(--p-color-text-secondary, #6d7175)",
+                }}
+              >
+                {t("pie.status.missingAlt")}
+              </span>
+              {hasData ? (
+                <>
+                  <span
+                    style={{
+                      fontSize: "1.125rem",
+                      fontWeight: 650,
+                      lineHeight: 1.25,
+                      color: "var(--p-color-text, #202223)",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    {t("pie.scan.fraction", {
+                      missing: formatNumber(missingAlt, locale),
+                      total: formatNumber(total, locale),
+                    })}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: "0.875rem",
+                      lineHeight: 1.2,
+                      color: MISSING_ALT_COLOR,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {t("pie.scan.percent", { percent })}
+                  </span>
+                </>
+              ) : (
+                <span
+                  style={{
+                    fontSize: "0.875rem",
+                    lineHeight: 1.2,
+                    color: "var(--p-color-text-secondary, #6d7175)",
+                  }}
+                >
+                  {t("scan.collecting")}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* 说明：扫描期间只有「缺 Alt」参与进度 */}
+          <s-stack direction="block" gap="small">
+            <s-stack direction="inline" gap="small">
+              <span
+                aria-hidden="true"
+                style={{
+                  display: "inline-block",
+                  width: "0.75rem",
+                  height: "0.75rem",
+                  borderRadius: "2px",
+                  background: MISSING_ALT_COLOR,
+                  flexShrink: 0,
+                }}
+              />
+              <s-text>{t("pie.status.missingAlt")}</s-text>
+              <s-text tone="neutral">
+                {hasData
+                  ? t("pie.legendValue", {
+                      count: formatNumber(missingAlt, locale),
+                      percent,
+                    })
+                  : t("common.noData")}
+              </s-text>
+            </s-stack>
+            <s-text tone="neutral">{t("pie.scan.hint")}</s-text>
+          </s-stack>
+        </div>
+      </s-stack>
+    </s-box>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+/*  饼状图组件                                                        */
+/* ---------------------------------------------------------------- */
+
+export function ImageStatusPie({ groups, isScanning = false }: ImageStatusPieProps) {
+  const t = useT();
+  const locale = useLocale();
+
+  // 汇总三类数量：缺 Alt（排除装饰性）/ 有 Alt / 装饰性
   const totals = useMemo(() => {
     const acc: Record<StatusKey, number> = {
-      PENDING_GENERATION: 0,
-      GENERATING: 0,
-      WRITEBACK_PENDING: 0,
+      MISSING_ALT: 0,
       HAS_ALT: 0,
-      DECORATIVE_SKIPPED: 0,
+      DECORATIVE: 0,
     };
     for (const g of groups) {
-      acc.PENDING_GENERATION += g.pending;
-      acc.GENERATING += g.generating;
-      acc.WRITEBACK_PENDING += g.generated;
+      acc.MISSING_ALT += g.unprocessed;
       acc.HAS_ALT += g.hasAlt;
-      acc.DECORATIVE_SKIPPED += g.decorative;
+      acc.DECORATIVE += g.decorative;
     }
     return acc;
   }, [groups]);
 
   const total =
-    totals.PENDING_GENERATION +
-    totals.GENERATING +
-    totals.WRITEBACK_PENDING +
-    totals.HAS_ALT +
-    totals.DECORATIVE_SKIPPED;
+    totals.MISSING_ALT + totals.HAS_ALT + totals.DECORATIVE;
+
+  // 扫描进行中：只展示「缺 Alt 数 / 图片总数」进度，不渲染有 Alt 与装饰性的进度
+  if (isScanning) {
+    return <ScanProgressRing missingAlt={totals.MISSING_ALT} total={total} />;
+  }
 
   // 无数据兜底
   if (total === 0) {

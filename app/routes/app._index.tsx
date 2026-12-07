@@ -520,8 +520,14 @@ function DashboardContent() {
               </s-text>
             </s-stack>
 
-            {/* 图片状态分布饼状图（汇总所有分组的 4 类图片数据） */}
-            <ImageStatusPie groups={groups} />
+            {/* 图片状态：扫描中为「缺 Alt 数/图片总数」进度环，扫描结束为
+                缺 Alt / 有 Alt / 装饰性 三分类饼图（汇总所有分组）。
+                点击扫描到 dashboard 轮询刷新之间（rescanning）也先进入进度态，
+                避免出现「浮窗已在跑、饼图还是旧分布」的错位 */}
+            <ImageStatusPie
+              groups={groups}
+              isScanning={isScanning || rescanning}
+            />
 
             {/* 当前额度卡片 */}
             <QuotaSummary />

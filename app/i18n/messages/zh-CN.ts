@@ -72,11 +72,16 @@ export const zhCN = {
   "pie.ariaLabel": "图片状态分布饼状图：{summary}。共 {total} 张。",
   "pie.sliceTitle": "{label}：{count} 张（{percent}%）",
   "pie.legendValue": "{count}（{percent}%）",
-  "pie.status.pending": "待生成",
-  "pie.status.generating": "生成中",
-  "pie.status.writeback": "待写回",
+  "pie.status.missingAlt": "缺 Alt",
   "pie.status.hasAlt": "已有 Alt",
   "pie.status.decorative": "装饰性跳过",
+  /* 扫描进行中：只展示「缺 Alt 数 / 图片总数」进度 */
+  "pie.scan.fraction": "{missing} / {total}",
+  "pie.scan.percent": "{percent}%",
+  "pie.scan.ariaLabel":
+    "正在扫描：缺 Alt {missing} 张，图片总数 {total} 张（{percent}%）。",
+  "pie.scan.collectingA11y": "正在扫描：尚在收集图片清单。",
+  "pie.scan.hint": "扫描进行中：缺 Alt 数会随扫描结果更新。",
 
   /* ---------------- Dashboard：额度摘要 ---------------- */
   "quota.current": "当前额度：",
