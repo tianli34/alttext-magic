@@ -96,8 +96,11 @@ function startNdjsonServer(
               handle: `perf-product-${i}`,
             })}\n`;
             for (let j = 0; j < imagesPerProduct; j++) {
+              // 图片 ID 必须与商品 ID 解耦：若写成 productId + j，当 i1+j1 == i2+j2 时
+              // 不同商品的图片会撞号（实测 50 商品 × 5 图只生成 54 个唯一 ID）
+              const imageId = 950000000 + i * imagesPerProduct + j;
               buffer += `${JSON.stringify({
-                id: `gid://shopify/MediaImage/${productId + 1000000 + j}`,
+                id: `gid://shopify/MediaImage/${imageId}`,
                 image: {
                   url: `https://cdn.shopify.com/s/files/perf/${i}-${j}.jpg`,
                   altText: "",
