@@ -18,6 +18,10 @@
  *
  * 用法:
  *   npx tsx scripts/perf/scan-pipeline-bench.ts --products 5000 [--keep]
+ *   npx tsx scripts/perf/scan-pipeline-bench.ts --products 1000 --images-per-product 5
+ *
+ * `--images-per-product` 默认 1。真实店铺平均每商品 3–8 张图，默认的 1:1 夹具
+ * 无法区分「按商品计费」与「按图片计费」的成本，改这个参数可做等图片数对照实验。
  */
 import http from "node:http";
 import { config } from "dotenv";
@@ -27,6 +31,7 @@ process.env.DOTENV_CONFIG_QUIET = "true";
 
 interface CliOptions {
   products: number;
+  imagesPerProduct: number;
   keep: boolean;
   shopDomain: string;
 }
@@ -41,8 +46,15 @@ function parseArgs(argv: string[]): CliOptions {
     }
     map.set(key.slice(2), value);
   }
+
+  const imagesPerProduct = Number(map.get("images-per-product") ?? 1);
+  if (!Number.isInteger(imagesPerProduct) || imagesPerProduct < 1) {
+    throw new Error(`--images-per-product 必须是 >= 1 的整数, 实际: ${imagesPerProduct}`);
+  }
+
   return {
     products: Number(map.get("products") ?? 5000),
+    imagesPerProduct,
     keep: map.has("keep"),
     shopDomain: map.get("shop") ?? "test-store-1.myshopify.com",
   };
@@ -60,6 +72,7 @@ function mb(bytes: number): number {
 /** 启动一个流式 NDJSON 服务，模拟 Shopify Bulk Operation 的结果下载地址 */
 function startNdjsonServer(
   products: number,
+  imagesPerProduct: number,
   port: number,
 ): Promise<{ close: () => Promise<void>; lines: number }> {
   return new Promise((resolve) => {
@@ -82,14 +95,16 @@ function startNdjsonServer(
               title: `Perf Product ${i}`,
               handle: `perf-product-${i}`,
             })}\n`;
-            buffer += `${JSON.stringify({
-              id: `gid://shopify/MediaImage/${productId + 1000000}`,
-              image: {
-                url: `https://cdn.shopify.com/s/files/perf/${i}.jpg`,
-                altText: "",
-              },
-              __parentId: `gid://shopify/Product/${productId}`,
-            })}\n`;
+            for (let j = 0; j < imagesPerProduct; j++) {
+              buffer += `${JSON.stringify({
+                id: `gid://shopify/MediaImage/${productId + 1000000 + j}`,
+                image: {
+                  url: `https://cdn.shopify.com/s/files/perf/${i}-${j}.jpg`,
+                  altText: "",
+                },
+                __parentId: `gid://shopify/Product/${productId}`,
+              })}\n`;
+            }
           }
           index = end;
           ok = res.write(buffer);
@@ -111,7 +126,7 @@ function startNdjsonServer(
           new Promise<void>((done) => {
             server.close(() => done());
           }),
-        lines: products * 2,
+        lines: products * (1 + imagesPerProduct),
       });
     });
   });
@@ -177,7 +192,7 @@ async function main(): Promise<void> {
     select: { id: true },
   });
 
-  const ndjson = await startNdjsonServer(options.products, port);
+  const ndjson = await startNdjsonServer(options.products, options.imagesPerProduct, port);
 
   const attempt = await prisma.scanTaskAttempt.create({
     data: {
@@ -264,6 +279,8 @@ async function main(): Promise<void> {
       {
         label: "parse-bulk → derive-scan → publish-scan",
         products: options.products,
+        imagesPerProduct: options.imagesPerProduct,
+        images: options.products * options.imagesPerProduct,
         ndjsonLines: ndjson.lines,
         phases,
         totalMs: phases.reduce((sum, p) => sum + p.durationMs, 0),
