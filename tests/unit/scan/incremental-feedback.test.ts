@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { WebhookEventStatus } from "@prisma/client";
 import {
+  buildIncrementalSummaryQuery,
   emptyIncrementalScanFeedback,
   getIncrementalScanFeedback,
   readAddedImageCount,
@@ -108,6 +109,40 @@ describe("resolveIncrementalPhase", () => {
 
   it("没有任何活动为 IDLE", () => {
     expect(resolveIncrementalPhase(summary())).toBe("IDLE");
+  });
+});
+
+describe("buildIncrementalSummaryQuery", () => {
+  /**
+   * 回归守卫：lastProcessedAt 必须与计数一样限定增量 topic。
+   * 否则全量扫描的 BULK_OPERATIONS_FINISH、APP_SUBSCRIPTIONS_UPDATE、
+   * PRODUCTS_DELETE 等通用事件都会把反馈卡的「最近更新」刷新成「刚刚」。
+   * 真实 PG 语义验证见 scripts/verify-incremental-feedback-sql.pglite.ts。
+   */
+  it("lastProcessedAt 的 FILTER 只统计增量 topic", () => {
+    const since = new Date("2026-12-07T00:00:00.000Z");
+    const pendingSince = new Date("2026-12-07T06:00:00.000Z");
+    const sql = buildIncrementalSummaryQuery("demo.myshopify.com", since, pendingSince);
+    const text = (sql as unknown as { text: string }).text.replace(/\s+/g, " ");
+
+    const filter = text.slice(text.indexOf("MAX(processed_at) FILTER"));
+    expect(filter).toContain("status = 'PROCESSED'");
+    expect(filter).toContain("topic IN ($7,$8,$9)");
+
+    // 占位参数按出现顺序排列：$7~$9 正是增量 topic 三者
+    expect((sql as unknown as { values: unknown[] }).values).toEqual([
+      "PRODUCTS_CREATE",
+      "PRODUCTS_UPDATE",
+      "PRODUCTS_CREATE",
+      "PRODUCTS_UPDATE",
+      "COLLECTIONS_UPDATE",
+      pendingSince,
+      "PRODUCTS_CREATE",
+      "PRODUCTS_UPDATE",
+      "COLLECTIONS_UPDATE",
+      "demo.myshopify.com",
+      since,
+    ]);
   });
 });
 

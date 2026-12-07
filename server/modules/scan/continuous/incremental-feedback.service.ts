@@ -194,6 +194,10 @@ export function emptyIncrementalScanFeedback(
  * - 同步数按 resource_id 去重，避免同一商品多次更新被重复计数
  * - 新图数只累加 PROCESSED 的 result_summary.added
  * - syncingCount 合并排队中（PENDING）与处理中（PROCESSING）
+ * - lastProcessedAt 必须同样限定增量 topic：webhook_events 里还有
+ *   BULK_OPERATIONS_FINISH（每次全量扫描的 Bulk 查询完成）、APP_SUBSCRIPTIONS_UPDATE、
+ *   PRODUCTS_DELETE 等通用事件，它们也会被置为 PROCESSED。若不过滤 topic，
+ *   一次全量扫描就会把反馈卡的「最近更新」顶成「刚刚」，语义变成「最近有 webhook 被处理」。
  */
 export function buildIncrementalSummaryQuery(
   shopDomain: string,
@@ -225,7 +229,10 @@ export function buildIncrementalSummaryQuery(
             OR (status = 'PENDING' AND received_at >= ${pendingSince})
           )
       )::integer AS "syncingCount",
-      MAX(processed_at) FILTER (WHERE status = 'PROCESSED') AS "lastProcessedAt"
+      MAX(processed_at) FILTER (
+        WHERE status = 'PROCESSED'
+          AND topic IN (${Prisma.join(DEBOUNCE_TOPIC_LIST)})
+      ) AS "lastProcessedAt"
     FROM webhook_events
     WHERE shop_domain = ${shopDomain}
       AND received_at >= ${since}
