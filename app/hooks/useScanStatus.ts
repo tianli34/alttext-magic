@@ -56,6 +56,10 @@ export interface ScanStatusData {
     failedImages: number;
     /** 发现阶段已发现对象数（Bulk objectCount 聚合，用于不确定进度计数） */
     discoveredObjects: number;
+    /** 解析阶段已扫到的去重后图片目标数（扫描期饼图分母） */
+    scannedImages: number;
+    /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性，扫描期饼图分子） */
+    missingAltImages: number;
     /** 按资源类型拆分的图片处理进度（用于每类独立进度条） */
     resourceTotals: Record<string, { resourceType: string; totalImages: number; processedImages: number; failedImages: number }>;
     etaSeconds: number | null;

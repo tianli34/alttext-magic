@@ -22,6 +22,7 @@ import { ClearMediaAltPanel } from "../components/dashboard/ClearMediaAltPanel";
 import { isDevToolsEnabled } from "../../server/modules/devtools/clear-media-alt-job.server";
 import { GenerationFlow } from "../components/generation/GenerationFlow";
 import { useGenerationFlow } from "../hooks/useGenerationFlow";
+import { useBatchProgress } from "../hooks/useBatchProgress";
 import { useSidePanelRail } from "../hooks/useSidePanelRail";
 import { formatRelativeTime } from "../lib/format";
 import { useTimezone } from "../lib/timezone";
@@ -191,6 +192,17 @@ function DashboardContent() {
   const [floatScanJobId, setFloatScanJobId] = useState<string | null>(null);
   /** 用户已手动关闭浮窗的扫描任务 ID（避免关闭后被 activeScanJobId 重新拉起） */
   const [dismissedScanJobId, setDismissedScanJobId] = useState<string | null>(null);
+
+  /**
+   * 扫描实时进度（SSE + 状态轮询）的唯一数据源。
+   *
+   * 浮窗与饼图共用同一份数据：饼图需要在解析阶段就看到「缺 Alt 数 / 图片总数」增长，
+   * 而浮窗可能被用户最小化或关闭，因此这条流挂在页面上，
+   * 扫描任务优先取浮窗正在展示的 job，浮窗关闭后回退到后端报告的运行中 job。
+   */
+  const liveScanJobId =
+    floatScanJobId ?? dashboardData?.activeScanJobId ?? null;
+  const scanLive = useBatchProgress(liveScanJobId, refreshDashboard);
 
   /* ---------------------------------------------------------------- */
   /*  获取 Dashboard 数据                                              */
@@ -370,6 +382,16 @@ function DashboardContent() {
   const isScanButtonDisabled = isScanning || rescanning;
   const isQuickProcessDisabled = isScanning || flow.phase !== "IDLE";
 
+  /**
+   * 饼图是否进入「扫描进度」形态。
+   *
+   * 比 dashboardData.isScanning 更及时：dashboard 是 10 秒轮询，
+   * 而实时进度是 1 秒推送，两者都以「任务未终态」为准，
+   * 避免出现「浮窗已在解析、饼图仍是上一次分布」的空窗。
+   */
+  const scanInProgress =
+    rescanning || (liveScanJobId !== null && !scanLive.isTerminal);
+
   // 加载中骨架屏
   if (loading && !dashboardData) {
     return (
@@ -520,13 +542,17 @@ function DashboardContent() {
               </s-text>
             </s-stack>
 
-            {/* 图片状态：扫描中为「缺 Alt 数/图片总数」进度环，扫描结束为
-                缺 Alt / 有 Alt / 装饰性 三分类饼图（汇总所有分组）。
+            {/* 图片状态：扫描中为「缺 Alt 数/图片总数」进度环（解析阶段逐批增长），
+                扫描结束为 缺 Alt / 有 Alt / 装饰性 三分类饼图（汇总所有分组）。
                 点击扫描到 dashboard 轮询刷新之间（rescanning）也先进入进度态，
                 避免出现「浮窗已在跑、饼图还是旧分布」的错位 */}
             <ImageStatusPie
               groups={groups}
-              isScanning={isScanning || rescanning}
+              isScanning={scanInProgress}
+              liveScan={{
+                missingAlt: scanLive.missingAltImages,
+                totalImages: scanLive.scannedImages,
+              }}
             />
 
             {/* 当前额度卡片 */}
@@ -540,19 +566,17 @@ function DashboardContent() {
         </s-section>
       </div>
 
-      {/* 扫描进度浮窗（右下角固定，可最小化） */}
+      {/* 扫描进度浮窗（右下角固定，可最小化）：复用页面级实时进度，不另开 SSE */}
       {floatScanJobId && (
         <ScanProgressFloat
           key={floatScanJobId}
-          scanJobId={floatScanJobId}
+          live={scanLive}
           onClose={() => {
             setDismissedScanJobId(floatScanJobId);
             setFloatScanJobId(null);
             // 刷新 dashboard 统计数据
             setRefreshKey((prev) => prev + 1);
           }}
-          // 扫描到达终态：刷新 Dashboard 统计与饼图（同一任务仅触发一次）
-          onTerminal={refreshDashboard}
           onRescan={(newScanJobId) => {
             setDismissedScanJobId(null);
             setFloatScanJobId(newScanJobId);

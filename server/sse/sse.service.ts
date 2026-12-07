@@ -25,6 +25,10 @@ export interface SSEProgressEvent {
   failedImages: number;
   /** 发现阶段已发现对象数（Bulk objectCount 聚合，用于不确定进度计数） */
   discoveredObjects: number;
+  /** 解析阶段已扫到的去重后图片目标数（扫描期饼图分母） */
+  scannedImages: number;
+  /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性图片，扫描期饼图分子） */
+  missingAltImages: number;
   /** 按资源类型拆分的图片处理进度（用于每类独立进度条） */
   resourceTotals: ScanResourceTotals;
   /** 预计剩余秒数 */
@@ -85,6 +89,8 @@ export function startSSEProgressStream(
             processedImages: progress.processedImages,
             failedImages: progress.failedImages,
             discoveredObjects: progress.discoveredObjects,
+            scannedImages: progress.scannedImages,
+            missingAltImages: progress.missingAltImages,
             resourceTotals: progress.resourceTotals,
             etaSeconds: progress.etaSeconds,
             status: progress.status,
@@ -111,6 +117,8 @@ export function startSSEProgressStream(
             processedImages: 0,
             failedImages: 0,
             discoveredObjects: 0,
+            scannedImages: 0,
+            missingAltImages: 0,
             resourceTotals: {},
             etaSeconds: null,
             status: "UNKNOWN",

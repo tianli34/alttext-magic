@@ -52,11 +52,24 @@ type StatusKey = (typeof STATUS_META)[number]["key"];
 /** 缺 Alt 的扇区/进度弧颜色（与 STATUS_META 第一项保持一致，扫描态与结果态视觉连续） */
 const MISSING_ALT_COLOR = STATUS_META[0].color;
 
+/** 扫描期实时统计（来自 SSE / scan-status 的 Redis 实时计数） */
+export interface LiveScanAltStats {
+  /** 已扫到且缺 Alt 的图片数（已排除装饰性图片） */
+  missingAlt: number;
+  /** 已扫到的去重后图片总数 */
+  totalImages: number;
+}
+
 interface ImageStatusPieProps {
   /** 各分组统计数据（来自 GET /api/dashboard） */
   groups: ImageGroupStats[];
   /** 是否正在全量扫描：为 true 时只展示「缺 Alt 数 / 图片总数」进度环 */
   isScanning?: boolean;
+  /**
+   * 扫描期实时统计。有值时优先用它（解析阶段逐批增长）；
+   * 实时数据尚未到达（仍为 0）时回退到已发布分组统计。
+   */
+  liveScan?: LiveScanAltStats | null;
 }
 
 /* ---------------------------------------------------------------- */
@@ -116,6 +129,8 @@ interface ScanProgressRingProps {
   missingAlt: number;
   /** 图片总数 */
   total: number;
+  /** 数值是否来自解析阶段实时统计（false 表示回退到已发布分组统计） */
+  live: boolean;
 }
 
 /**
@@ -124,7 +139,7 @@ interface ScanProgressRingProps {
  * 弧形占比 = 缺 Alt 数 / 图片总数，环心直接给出这两个数字与百分比；
  * 有 Alt、装饰性两类不参与（扫描未完成时不展示它们的进度）。
  */
-function ScanProgressRing({ missingAlt, total }: ScanProgressRingProps) {
+function ScanProgressRing({ missingAlt, total, live }: ScanProgressRingProps) {
   const t = useT();
   const locale = useLocale();
 
@@ -288,7 +303,9 @@ function ScanProgressRing({ missingAlt, total }: ScanProgressRingProps) {
                   : t("common.noData")}
               </s-text>
             </s-stack>
-            <s-text tone="neutral">{t("pie.scan.hint")}</s-text>
+            <s-text tone="neutral">
+              {live ? t("pie.scan.liveHint") : t("pie.scan.fallbackHint")}
+            </s-text>
           </s-stack>
         </div>
       </s-stack>
@@ -300,7 +317,11 @@ function ScanProgressRing({ missingAlt, total }: ScanProgressRingProps) {
 /*  饼状图组件                                                        */
 /* ---------------------------------------------------------------- */
 
-export function ImageStatusPie({ groups, isScanning = false }: ImageStatusPieProps) {
+export function ImageStatusPie({
+  groups,
+  isScanning = false,
+  liveScan = null,
+}: ImageStatusPieProps) {
   const t = useT();
   const locale = useLocale();
 
@@ -322,9 +343,18 @@ export function ImageStatusPie({ groups, isScanning = false }: ImageStatusPiePro
   const total =
     totals.MISSING_ALT + totals.HAS_ALT + totals.DECORATIVE;
 
-  // 扫描进行中：只展示「缺 Alt 数 / 图片总数」进度，不渲染有 Alt 与装饰性的进度
+  // 扫描进行中：只展示「缺 Alt 数 / 图片总数」进度，不渲染有 Alt 与装饰性的进度。
+  // 数值优先取解析阶段的实时计数（逐批增长），实时数据未到达时回退到已发布分组统计。
   if (isScanning) {
-    return <ScanProgressRing missingAlt={totals.MISSING_ALT} total={total} />;
+    const liveTotal = liveScan?.totalImages ?? 0;
+    const hasLiveStats = liveTotal > 0;
+    return (
+      <ScanProgressRing
+        missingAlt={hasLiveStats ? liveScan?.missingAlt ?? 0 : totals.MISSING_ALT}
+        total={hasLiveStats ? liveTotal : total}
+        live={hasLiveStats}
+      />
+    );
   }
 
   // 无数据兜底

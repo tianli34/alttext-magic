@@ -52,7 +52,7 @@ function resolveTerminalPhaseFromJobStatus(status: string | null | undefined): s
 
 /** 将剩余秒数格式化的职责已移到展示层（组件按语言处理） */
 
-interface UseBatchProgressReturn {
+export interface UseBatchProgressReturn {
   /** 实时进度（SSE 推送） */
   progress: SSEProgressData | null;
   /** 完整扫描状态（scan/status API） */
@@ -67,6 +67,10 @@ interface UseBatchProgressReturn {
   imagePercent: number;
   /** 图片获取是否失败（已到终态但始终未能解析出图片总数） */
   imageFetchFailed: boolean;
+  /** 解析阶段已扫到的去重后图片目标数（扫描期饼图分母） */
+  scannedImages: number;
+  /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性，扫描期饼图分子） */
+  missingAltImages: number;
   /** 是否处于发现阶段（正在收集图片清单，总量未知） */
   isDiscovering: boolean;
   /** 发现阶段已发现对象数（Bulk objectCount 聚合） */
@@ -305,6 +309,8 @@ const canStop = !!scanStatus &&
     percent,
     imagePercent,
     imageFetchFailed,
+    scannedImages: effectiveProgress?.scannedImages ?? 0,
+    missingAltImages: effectiveProgress?.missingAltImages ?? 0,
     isDiscovering,
     discoveredObjects,
     etaSeconds,

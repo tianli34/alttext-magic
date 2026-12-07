@@ -37,6 +37,10 @@ import {
   addScanTotalImages,
   addScanResourceTotalImages,
 } from "../../../sse/progress-publisher";
+import {
+  loadActiveDecorativeTargetKeys,
+  recordLiveAltBatch,
+} from "./live-alt-stats.service";
 import { SCAN_PHASE } from "../scan.constants";
 
 const logger = createLogger({ module: "parse-bulk-service" });
@@ -70,6 +74,7 @@ interface ParseBulkServiceDependencies {
     scanTaskAttemptId: string,
     resourceType: ScanResourceType,
     bulkResultUrl: string,
+    scanJobId: string,
   ): Promise<void>;
   countStagingRows(
     scanTaskAttemptId: string,
@@ -278,6 +283,7 @@ export async function processParseBulk(
       scanTaskAttemptId,
       resourceType,
       attempt.bulkResultUrl,
+      scanJobId,
     );
 
     // 4. 统计已写入行数 + 图片（原料）总数
@@ -463,15 +469,24 @@ async function parseByResourceType(
   scanTaskAttemptId: string,
   resourceType: ScanResourceType,
   bulkResultUrl: string,
+  scanJobId: string,
 ): Promise<void> {
+  // 解析期实时统计：装饰性目标键每个 attempt 读一次，逐批比对即可
+  const decorativeKeys = await loadDecorativeKeysSafely(shopId, scanJobId);
+
   switch (resourceType) {
     case "ARTICLE_IMAGE": {
       const handler = createArticleRowHandler();
       await streamNdjsonFromUrl(bulkResultUrl, {
         batchSize: 500,
         handleRow: handler,
-        onFlush: async (batch) => {
-          await flushArticleStaging(shopId, scanTaskAttemptId, batch);
+        onFlush: async (rows) => {
+          await flushArticleStaging(shopId, scanTaskAttemptId, rows);
+          await recordLiveAltBatch({
+            scanJobId,
+            batch: { resourceType, rows },
+            decorativeKeys,
+          });
         },
         onProgress: (stats) => {
           logger.debug(
@@ -494,8 +509,13 @@ async function parseByResourceType(
       await streamNdjsonFromUrl(bulkResultUrl, {
         batchSize: 500,
         handleRow: handler,
-        onFlush: async (batch) => {
-          await flushCollectionStaging(shopId, scanTaskAttemptId, batch);
+        onFlush: async (rows) => {
+          await flushCollectionStaging(shopId, scanTaskAttemptId, rows);
+          await recordLiveAltBatch({
+            scanJobId,
+            batch: { resourceType, rows },
+            decorativeKeys,
+          });
         },
       });
       break;
@@ -506,8 +526,13 @@ async function parseByResourceType(
       await streamNdjsonFromUrl(bulkResultUrl, {
         batchSize: 500,
         handleRow: handler,
-        onFlush: async (batch) => {
-          await flushMediaFileStaging(shopId, scanTaskAttemptId, batch);
+        onFlush: async (rows) => {
+          await flushMediaFileStaging(shopId, scanTaskAttemptId, rows);
+          await recordLiveAltBatch({
+            scanJobId,
+            batch: { resourceType, rows },
+            decorativeKeys,
+          });
         },
       });
       break;
@@ -518,8 +543,13 @@ async function parseByResourceType(
       await streamNdjsonFromUrl<ProductMediaFlushItem>(bulkResultUrl, {
         batchSize: 500,
         handleRow: pmHandler.handleRow,
-        onFlush: async (batch) => {
-          await flushProductMediaStaging(shopId, scanTaskAttemptId, batch);
+        onFlush: async (rows) => {
+          await flushProductMediaStaging(shopId, scanTaskAttemptId, rows);
+          await recordLiveAltBatch({
+            scanJobId,
+            batch: { resourceType, rows },
+            decorativeKeys,
+          });
         },
         onProgress: (stats) => {
           logger.debug(
@@ -541,5 +571,30 @@ async function parseByResourceType(
 
     default:
       throw new Error(`Unsupported resourceType: ${resourceType}`);
+  }
+}
+
+/**
+ * 读取装饰性目标键，失败时降级为空集合。
+ *
+ * 实时统计只影响扫描期饼图的分母/分子，读失败不应中断解析；
+ * 降级后装饰性图片会被暂时计入「缺 Alt」，扫描结束后由已发布口径纠正。
+ */
+async function loadDecorativeKeysSafely(
+  shopId: string,
+  scanJobId: string,
+): Promise<ReadonlySet<string>> {
+  try {
+    return await loadActiveDecorativeTargetKeys(shopId);
+  } catch (error) {
+    logger.warn(
+      {
+        shopId,
+        scanJobId,
+        err: error instanceof Error ? error.message : String(error),
+      },
+      "parse-bulk.decorative-keys-failed",
+    );
+    return new Set();
   }
 }

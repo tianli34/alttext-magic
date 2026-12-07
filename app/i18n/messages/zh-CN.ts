@@ -81,7 +81,8 @@ export const zhCN = {
   "pie.scan.ariaLabel":
     "正在扫描：缺 Alt {missing} 张，图片总数 {total} 张（{percent}%）。",
   "pie.scan.collectingA11y": "正在扫描：尚在收集图片清单。",
-  "pie.scan.hint": "扫描进行中：缺 Alt 数会随扫描结果更新。",
+  "pie.scan.liveHint": "扫描进行中：缺 Alt 数随解析实时增长。",
+  "pie.scan.fallbackHint": "扫描进行中：暂无实时统计，显示上一次发布结果。",
 
   /* ---------------- Dashboard：额度摘要 ---------------- */
   "quota.current": "当前额度：",

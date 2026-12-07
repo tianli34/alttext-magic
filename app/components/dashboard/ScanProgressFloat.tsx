@@ -3,10 +3,11 @@
  * Purpose: 扫描进度浮窗组件（右下角固定，可最小化）。
  *          替代原独立进度页，在 Dashboard 上实时展示扫描进度、
  *          task 粒度状态、异常提示、停止扫描与重新扫描操作。
- *          整合 SSE 实时推送 + scan/status 刷新恢复（复用 useBatchProgress）。
+ *          进度数据由父级持有（useBatchProgress），与 Dashboard 饼图共用同一条
+ *          SSE / 状态轮询链路，避免同一个扫描任务开两条实时流。
  */
 import { useState } from "react";
-import { useBatchProgress } from "../../hooks/useBatchProgress";
+import type { UseBatchProgressReturn } from "../../hooks/useBatchProgress";
 import { ProgressBar } from "../common/ProgressBar";
 import styles from "./ScanProgressFloat.module.css";
 import { useLocale, useT } from "../../i18n/provider";
@@ -15,14 +16,12 @@ import type { Translator } from "../../i18n";
 import type { MessageKey } from "../../i18n/messages/zh-CN";
 
 interface ScanProgressFloatProps {
-  /** 扫描任务 ID */
-  scanJobId: string;
+  /** 扫描实时进度（父级 useBatchProgress 的返回值，饼图与本浮窗共用） */
+  live: UseBatchProgressReturn;
   /** 关闭浮窗回调（终态时可用） */
   onClose: () => void;
   /** 重新扫描回调，参数为新的 scanJobId */
   onRescan: (newScanJobId: string) => void;
-  /** 扫描到达终态回调（同一任务仅触发一次，用于同步 Dashboard 统计与图表） */
-  onTerminal?: () => void;
 }
 
 /** 资源类型 → 字典 key；未知类型直接显示原始码 */
@@ -72,10 +71,9 @@ const ALL_RESOURCE_TYPES_ORDER = [
  * 扫描进度浮窗。
  */
 export function ScanProgressFloat({
-  scanJobId,
+  live,
   onClose,
   onRescan,
-  onTerminal,
 }: ScanProgressFloatProps) {
   const t = useT();
   const locale = useLocale();
@@ -102,7 +100,7 @@ export function ScanProgressFloat({
     handleStop,
     stopping,
     stopError,
-  } = useBatchProgress(scanJobId, onTerminal);
+  } = live;
 
   const message = progress?.message ?? "";
   const tasks = scanStatus?.tasks ?? [];

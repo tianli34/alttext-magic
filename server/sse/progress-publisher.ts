@@ -56,6 +56,24 @@ export function getScanProgressKey(scanJobId: string): string {
 }
 
 /**
+ * 扫描期实时缺 Alt 统计所用的 Redis Set 键。
+ *
+ * 解析阶段每 flush 一批 staging 行就把目标 ID 塞进 Set，
+ * 用 Set 天然去重解决「同一张图既出现在 PRODUCT_MEDIA 又出现在 FILES」的重复计数，
+ * 再用 SADD/SREM 的返回值累加 hash 计数，避免每次读出全量成员做 SCARD。
+ */
+function getLiveAltSetKey(
+  scanJobId: string,
+  kind: "targets" | "missingAlt",
+): string {
+  return `${SCAN_PROGRESS_KEY_PREFIX}:${scanJobId}:live:${kind}`;
+}
+
+/** 扫描期实时统计的 hash 字段名 */
+const LIVE_SCANNED_IMAGES_FIELD = "scannedImages";
+const LIVE_MISSING_ALT_FIELD = "missingAltImages";
+
+/**
  * 滑动窗口采样：用于 ETA 估算。
  * 仅记录最近若干次采样的时间戳与累计处理数，避免前期速率不稳影响估算。
  */
@@ -86,6 +104,9 @@ export async function initScanProgress(
     processedImages: 0,
     failedImages: 0,
     discoveredObjects: 0,
+    // 解析阶段实时统计（去重后的目标数 / 缺 Alt 数，已排除装饰性图片）
+    scannedImages: 0,
+    missingAltImages: 0,
     status: "RUNNING",
     phase: SCAN_PHASE.STARTED,
     message: "扫描已启动，正在准备提交批量查询…",
@@ -188,6 +209,96 @@ export async function incrementScanProcessedImages(
   logger.info(
     { scanJobId, processed, failed },
     "Redis scan processedImages incremented",
+  );
+}
+
+/**
+ * 解析阶段实时累积「已扫到的图片目标」与「其中缺 Alt 的数量」。
+ *
+ * 设计要点：
+ * - 用两个 Redis Set 做成员去重：同一张图同时出现在 PRODUCT_MEDIA 与 FILES 时
+ *   只计一次（与 derive 阶段跨资源合并 FILE_ALT 目标的口径一致）；
+ * - 计数用 SADD / SREM 的返回值增量累加到 hash，避免每批都 SCARD 全量成员；
+ * - 「缺 Alt」由调用方先排除装饰性图片（装饰性图片虽然 alt 为空，但不应算缺口）；
+ * - 若同一目标后一批解析出非空 alt（derive 合并时非空优先），会从缺 Alt 集合移除，
+ *   保证分子与最终发布结果一致，不会只增不减。
+ *
+ * @param scanJobId scan_job 的主键
+ * @param batch 两组成员均为 `${altPlane}:${writeTargetId}`；
+ *        nonMissingTargetIds 含「有 alt」与「装饰性跳过」两类，仅参与分母
+ */
+export async function addScanLiveAltBatch(
+  scanJobId: string,
+  batch: {
+    nonMissingTargetIds: readonly string[];
+    missingAltTargetIds: readonly string[];
+  },
+): Promise<void> {
+  const nonMissingIds = batch.nonMissingTargetIds;
+  const missingAltIds = batch.missingAltTargetIds;
+  if (nonMissingIds.length === 0 && missingAltIds.length === 0) {
+    return;
+  }
+
+  const key = getScanProgressKey(scanJobId);
+  const redis = queueConnection;
+
+  // 键不存在时不创建，避免为已清理的 job 复活孤立键（同 setScanDiscoveredObjects）
+  const exists = await redis.exists(key);
+  if (!exists) return;
+
+  const targetsKey = getLiveAltSetKey(scanJobId, "targets");
+  const missingKey = getLiveAltSetKey(scanJobId, "missingAlt");
+
+  // 1. 分母：本轮出现过的所有目标（去重后累加）
+  const targetIds = [...missingAltIds, ...nonMissingIds];
+  if (targetIds.length > 0) {
+    const addedTargets = await redis.sadd(targetsKey, ...targetIds);
+    if (addedTargets > 0) {
+      await redis.hincrby(key, LIVE_SCANNED_IMAGES_FIELD, addedTargets);
+    }
+  }
+
+  // 2. 分子：本轮缺 Alt 的目标（去重后累加）
+  if (missingAltIds.length > 0) {
+    const addedMissing = await redis.sadd(missingKey, ...missingAltIds);
+    if (addedMissing > 0) {
+      await redis.hincrby(key, LIVE_MISSING_ALT_FIELD, addedMissing);
+    }
+  }
+
+  // 3. 后出现的非空 alt 需要把该目标从缺口里剔掉（跨资源合并时非空优先）
+  if (nonMissingIds.length > 0) {
+    const removedMissing = await redis.srem(missingKey, ...nonMissingIds);
+    if (removedMissing > 0) {
+      await redis.hincrby(key, LIVE_MISSING_ALT_FIELD, -removedMissing);
+    }
+  }
+
+  await redis.expire(targetsKey, SCAN_PROGRESS_TTL_SECONDS);
+  await redis.expire(missingKey, SCAN_PROGRESS_TTL_SECONDS);
+  await redis.expire(key, SCAN_PROGRESS_TTL_SECONDS);
+
+  logger.debug(
+    {
+      scanJobId,
+      nonMissingCount: nonMissingIds.length,
+      missingAltCount: missingAltIds.length,
+    },
+    "Redis scan live alt stats appended",
+  );
+}
+
+/**
+ * 删除扫描期实时统计用的 Set（发布完成或清理进度时调用）。
+ *
+ * hash 里的计数不再变化，Set 只是去重用的临时成员表，占内存较大，
+ * 扫描结束即释放；即使漏删也会由 TTL 兜底。
+ */
+export async function clearScanLiveAltStats(scanJobId: string): Promise<void> {
+  await queueConnection.del(
+    getLiveAltSetKey(scanJobId, "targets"),
+    getLiveAltSetKey(scanJobId, "missingAlt"),
   );
 }
 
@@ -380,6 +491,12 @@ export async function setScanProgressStatus(
   });
   await redis.expire(key, SCAN_PROGRESS_TTL_SECONDS);
 
+  // 进入终态后不再有解析写入，释放去重用的成员表；
+  // hash 里的 scannedImages / missingAltImages 计数保留，供终态读取。
+  if (resolvedPhase === SCAN_PHASE.DONE || resolvedPhase === SCAN_PHASE.FAILED) {
+    await clearScanLiveAltStats(scanJobId);
+  }
+
   logger.info({ scanJobId, status, phase: resolvedPhase }, "Redis scan progress status updated");
 }
 
@@ -394,6 +511,10 @@ export async function getScanProgress(scanJobId: string): Promise<{
   processedImages: number;
   failedImages: number;
   discoveredObjects: number;
+  /** 解析阶段已扫到的去重后图片目标数（扫描期饼图分母） */
+  scannedImages: number;
+  /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性图片，扫描期饼图分子） */
+  missingAltImages: number;
   resourceTotals: ScanResourceTotals;
   status: string;
   phase: string;
@@ -423,6 +544,8 @@ export async function getScanProgress(scanJobId: string): Promise<{
     processedImages,
     failedImages,
     discoveredObjects: Number(data.discoveredObjects) || 0,
+    scannedImages: Number(data.scannedImages) || 0,
+    missingAltImages: Number(data.missingAltImages) || 0,
     resourceTotals: await readResourceTotals(scanJobId),
     status: data.status ?? "UNKNOWN",
     phase: data.phase ?? "started",
@@ -505,6 +628,9 @@ async function estimateEtaSeconds(
 export async function deleteScanProgress(scanJobId: string): Promise<number> {
   const key = getScanProgressKey(scanJobId);
   const deletedCount = await queueConnection.del(key);
+
+  // 实时统计的成员表随进度一起清理，避免遗留大 Set
+  await clearScanLiveAltStats(scanJobId);
 
   logger.info({ scanJobId, key, deletedCount }, "Redis scan progress deleted");
 
