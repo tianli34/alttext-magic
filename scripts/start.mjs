@@ -36,10 +36,40 @@ if (migrate.status !== 0) {
 log("prisma migrate deploy done");
 
 // ── 2. 进程参数与重启策略 ────────────────────────────────────
+/**
+ * V8 老生代堆上限（MB），可用环境变量覆盖。
+ *
+ * 由来（2026-12-08 生产 OOM 事故，实测数据）：
+ * - 容器 cgroup 上限 488MB，但 /proc/meminfo 报的是宿主机 492GB；
+ * - Node 通过 cgroup v2 读到 488MB，于是给**每个** Node 进程各分 259MB 堆上限；
+ * - web + worker 合计 518MB > 488MB 容器上限 ⇒ 结构性超卖；
+ * - 实测空闲基线 373MB（76%），一次全量扫描再涨 110MB ⇒ cgroup 冲到 472MB（97%），
+ *   只剩 16MB，任何抖动都会触发 cgroup OOM（SIGKILL，无 JS 错误日志）。
+ *
+ * 为什么敢压低：实测存活对象远小于上限——
+ * - parse 阶段（7250 图 + 7133 文件，并发）RSS 增量仅 +4MB；
+ * - publish 全量读结果（7163 行）约 10MB；
+ * - 259MB 里绝大部分是 V8「接近上限才 GC」囤下的垃圾。
+ * 显式压低上限会让 GC 更早介入，直接砍掉 RSS 峰值，业务语义不变。
+ *
+ * 参数有效性已在容器内验证（v8.getHeapStatistics().heap_size_limit）：
+ *   默认 → 259MB；=96 → 99MB；=160 → 163MB。
+ */
+const WEB_MAX_OLD_SPACE_MB = process.env.WEB_MAX_OLD_SPACE_MB ?? "112";
+const WORKER_MAX_OLD_SPACE_MB = process.env.WORKER_MAX_OLD_SPACE_MB ?? "144";
+
 /** web：React Router 生产服务，关键进程 */
-const WEB_ARGS = ["dist-worker/server/web-server.js"];
+const WEB_ARGS = [
+  `--max-old-space-size=${WEB_MAX_OLD_SPACE_MB}`,
+  "dist-worker/server/web-server.js",
+];
 /** worker：BullMQ 消费者 + 调度器，非关键进程（tsc 产物保留无扩展名相对导入，需 tsx 兜底） */
-const WORKER_ARGS = ["--import", "tsx", "dist-worker/worker/bootstrap.js"];
+const WORKER_ARGS = [
+  `--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB}`,
+  "--import",
+  "tsx",
+  "dist-worker/worker/bootstrap.js",
+];
 
 /** 首次重试间隔 */
 const RESTART_BASE_MS = 1_000;
@@ -203,8 +233,12 @@ function startWorker() {
  * （SIGKILL 不会留下 JS 异常），事后只能靠 `/sys/fs/cgroup/memory.events` 反推，
  * 无法回答「是谁在涨、涨多快」。免费计划 cgroup 上限 512MB，而 web 与 worker 各占
  * 约 250MB —— 只有把曲线打出来，下次才能判断是基线过高还是某个作业尖峰。
+ *
+ * 间隔取 15s：全量扫描实测只跑 36 秒，30s 采样会漏掉整个峰值窗口。
+ * 同时打印 cgroup memory.peak —— 它是内核记录的真实历史最高，
+ * 可用来判断两次采样之间是否发生过更高尖峰。
  */
-const MEMORY_SAMPLE_INTERVAL_MS = 30_000;
+const MEMORY_SAMPLE_INTERVAL_MS = 15_000;
 /** 超过该比例打印 warn，便于在日志里快速定位尖峰时刻 */
 const MEMORY_WARN_RATIO = 0.8;
 
@@ -243,6 +277,10 @@ function logMemory() {
   if (webRss !== null) parts.push(`web=${webRss}MB`);
   if (workerRss !== null) parts.push(`worker=${workerRss}MB`);
 
+  // 内核记录的历史峰值：两次采样之间若发生过更高尖峰，这里会高于 cgroup 当前值
+  const peakMb = toMb(readTextOrNull("/sys/fs/cgroup/memory.peak"));
+  if (peakMb !== null) parts.push(`peak=${peakMb}MB`);
+
   const ratio = maxMb ? currentMb / maxMb : null;
   if (ratio !== null && ratio >= MEMORY_WARN_RATIO) {
     log(`memory.high ${parts.join(" ")} (${Math.round(ratio * 100)}% of limit)`);
@@ -257,6 +295,10 @@ function startMemorySampler() {
 }
 
 // ── 7. 启动 ──────────────────────────────────────────────────
+// 把堆上限打进启动日志：改参数后必须能在日志里确认它真的生效（否则可能改的是死代码）
+log(
+  `heap limit: web=${WEB_MAX_OLD_SPACE_MB}MB worker=${WORKER_MAX_OLD_SPACE_MB}MB`,
+);
 webChild = startCritical("web", WEB_ARGS);
 startWorker();
 startMemorySampler();
