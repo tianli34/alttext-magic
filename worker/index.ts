@@ -225,7 +225,21 @@ const parseBulkWorker = new Worker<ParseBulkJobData>(
   },
   {
     connection: parseBulkConnection,
-    concurrency: 2,
+    /**
+     * 并发 1（原为 2）。
+     *
+     * 依据（2026-12-08 生产实测）：一次全量扫描会同时提交 PRODUCT_MEDIA / FILES /
+     * COLLECTION_IMAGE / ARTICLE_IMAGE 四份 bulk，四份结果几乎同时就绪。并发 2 时
+     * 两个最大的 ndjson（7250 行 / 7133 行）会同时流式下载并解析，加上内核为这两份
+     * 文件产生的 page cache，cgroup 在十几秒内从 269MB 瞬时冲到 512000000（顶格），
+     * 触发 oom_kill —— 日志里表现为 worker 被 SIGKILL（无 JS 异常），随后被杀的作业
+     * 丢失、扫描卡在 PENDING 直到 10 分钟超时。
+     *
+     * 解析本身的内存增量很小（实测两文件并发 RSS 仅 +4MB），真正的尖峰来自并发下载
+     * 的 page cache 与瞬时分配叠加。串行解析把这一瞬时可叠加量减半，代价是解析总时长
+     * 近似翻倍（实测单文件 45~62ms 级，全量仍在秒级），远小于 10 分钟超时窗口。
+     */
+    concurrency: 1,
   },
 );
 
