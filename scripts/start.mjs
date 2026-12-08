@@ -55,19 +55,20 @@ log("prisma migrate deploy done");
  * 参数有效性已在容器内验证（v8.getHeapStatistics().heap_size_limit）：
  *   默认 → 259MB；=96 → 99MB；=160 → 163MB。
  *
- * 取值依据（2026-12-08 生产实测，三轮扫描）：
+ * 取值依据（2026-12-08 生产实测，四轮扫描）：
  * - 首轮 112/144: worker 峰值 369→318MB，cgroup 463/488MB（95%）；
  * - 二轮 112/112: cgroup 峰值降到 330MB（67%），但 worker 连续两次
- *   `FATAL ERROR: Reached heap limit` 崩溃 ⇒ **112MB 低于真实堆需求**；
- * - 因此 worker 取 144MB（已验证可跑完全量扫描）。真实堆需求在 112~147 之间，
- *   剩余空间只能靠削减 native（tsx 运行时约占 30MB）而不是继续压堆。
+ *   `FATAL ERROR: Reached heap limit` 崩溃 ⇒ **112MB 低于 worker 真实堆需求**；
+ * - 四轮（worker 144 + parse 并发 1）: web 与 worker 先后被 SIGKILL，容器整体重启；
+ * - **web 侧不再限制**：设为 112MB 后 RSS 反而由 178MB 涨到 220MB（堆打满 115MB
+ *   后溢出到堆外），属负优化，故 web 不传该参数、沿用 Node 默认。
  */
-const WEB_MAX_OLD_SPACE_MB = process.env.WEB_MAX_OLD_SPACE_MB ?? "112";
+const WEB_MAX_OLD_SPACE_MB = process.env.WEB_MAX_OLD_SPACE_MB ?? "";
 const WORKER_MAX_OLD_SPACE_MB = process.env.WORKER_MAX_OLD_SPACE_MB ?? "144";
 
 /** web：React Router 生产服务，关键进程 */
 const WEB_ARGS = [
-  `--max-old-space-size=${WEB_MAX_OLD_SPACE_MB}`,
+  ...(WEB_MAX_OLD_SPACE_MB ? [`--max-old-space-size=${WEB_MAX_OLD_SPACE_MB}`] : []),
   "dist-worker/server/web-server.js",
 ];
 /** worker：BullMQ 消费者 + 调度器，非关键进程（tsc 产物保留无扩展名相对导入，需 tsx 兜底） */
@@ -304,7 +305,7 @@ function startMemorySampler() {
 // ── 7. 启动 ──────────────────────────────────────────────────
 // 把堆上限打进启动日志：改参数后必须能在日志里确认它真的生效（否则可能改的是死代码）
 log(
-  `heap limit: web=${WEB_MAX_OLD_SPACE_MB}MB worker=${WORKER_MAX_OLD_SPACE_MB}MB`,
+  `heap limit: web=${WEB_MAX_OLD_SPACE_MB || "default"} worker=${WORKER_MAX_OLD_SPACE_MB}MB`,
 );
 webChild = startCritical("web", WEB_ARGS);
 startWorker();
