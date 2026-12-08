@@ -189,7 +189,7 @@ const envSchema = z.object({
 
   // ── 扫描结果留存（cleanupStaging）───────────────────────
   // 生产 Postgres 曾因「只有时间窗口、没有次数上界」被高频扫描堆满 434MB 卷。
-  // 每店铺保留最近 N 次终态扫描的 scan_result_* / stg_*，其余在 N 之外才可删。
+  // 每店铺保留最近 N 次终态扫描的 scan_result_* / stg_*，超出 N 次即清理。
   // N=2 可用；N=1 不建议（失去「上一次」对照，排查无参照）。
   SCAN_RESULT_KEEP_JOBS: z.coerce
     .number()
@@ -198,8 +198,8 @@ const envSchema = z.object({
     .max(50, "SCAN_RESULT_KEEP_JOBS must be <= 50")
     .default(3),
 
-  // 时间兜底：finished_at 早于 N 天才允许删。理由是数据最小化，不是省空间。
-  // 设为 0 表示不设时窗（仅用于验证/紧急回收，生产保持默认 30）。
+  // 时间兜底（与 N 次上界取并集）：finished_at 早于 N 天的一律可删，理由是数据最小化。
+  // 设为 0 表示关闭该兜底（不是「0 天前全删」）；仅用于验证/紧急回收，生产保持默认 30。
   SCAN_RESULT_RETENTION_DAYS: z.coerce
     .number()
     .int()

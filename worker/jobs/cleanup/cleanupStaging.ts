@@ -4,9 +4,17 @@
  *
  * ### 留存上界（2026-12 磁盘写满事故后的结构性修复）
  * 旧实现只有「7 天时间窗口」这一个条件，没有行数/次数上界：一家高频扫描的店铺
- * 可以把 434MB 的卷堆满（实测 scan_result_* 58MB + stg_* 39MB）。现改为三条件交集：
- *   已终结 AND publish_status='PUBLISHED' AND 不在同店铺最近 N 个终态 job 之内，
- * 另加 30 天时间兜底（数据最小化）。N 由 `SCAN_RESULT_KEEP_JOBS` 配置，默认 3。
+ * 可以把 434MB 的卷堆满（实测 scan_result_* 58MB + stg_* 39MB）。
+ * 现为「两个硬条件 + 两个上界取并集」：
+ *   已终结 AND publish_status='PUBLISHED'
+ *   AND ( 不在同店铺最近 N 个终态 job 之内 OR 已超过 retentionDays 天 )
+ * N 由 `SCAN_RESULT_KEEP_JOBS` 配置（默认 3），retentionDays 由
+ * `SCAN_RESULT_RETENTION_DAYS` 配置（默认 30，0 = 关闭时间兜底）。
+ *
+ * ### 为什么两个上界是并集（2026-12-08 修正）
+ * 早期写成三条件交集，结果「超出最近 N 次」还要同时「超过 30 天」才删。
+ * 生产所有 job 都在 8 天内 → 每晚 cleanup 恒定 deletable_jobs=0，配额从未生效。
+ * 并集才是「只保留最近 N 次」的语义：超出的立即删，超 30 天的一律删（兜底）。
  *
  * ### 为什么必须带 publish_status='PUBLISHED'
  * publish 是唯一消费 scan_result_* 的环节，且只按 scanJobId 读。发布失败（PENDING）的 job
@@ -106,8 +114,9 @@ interface DeletableJobRow {
  *   FROM scan_job WHERE status IN (...) AND finished_at IS NOT NULL
  * )
  * SELECT id, shop_id, finished_at FROM terminal_jobs
- * WHERE rn > :keepJobs AND publish_status = 'PUBLISHED'
- *   AND finished_at < NOW() - make_interval(days => :retentionDays)
+ * WHERE publish_status = 'PUBLISHED'
+ *   AND ( rn > :keepJobs
+ *      OR (:retentionDays > 0 AND finished_at < NOW() - make_interval(days => :retentionDays)) )
  * ```
  *
  * ### 执行阶段（分块 × 分批）
@@ -139,14 +148,17 @@ export async function cleanupStaging(client: PrismaClient): Promise<CleanupResul
       retention_days: policy.retentionDays,
       deletable_jobs: deletableJobs,
       affected_shops: affectedShops,
-      summary: `将清理 ${deletableJobs} 个 job 的扫描结果（每店保留最近 ${policy.keepJobs} 次，且 finished_at 早于 ${policy.retentionDays} 天）`,
+      summary:
+        policy.retentionDays > 0
+          ? `将清理 ${deletableJobs} 个 job 的扫描结果（每店保留最近 ${policy.keepJobs} 次，或 finished_at 早于 ${policy.retentionDays} 天）`
+          : `将清理 ${deletableJobs} 个 job 的扫描结果（每店保留最近 ${policy.keepJobs} 次，时间兜底已关闭）`,
     },
     "cleanup-staging.plan.computed",
   );
 
   // ---- 观测：统计「永不清理」的未发布积压（不参与删除，仅告警）----
-  // 这类 job 超出最近 N 次且已过时间窗，但 publish_status 不是 PUBLISHED，
-  // 按三条件交集其 scan_result / stg_* 会永久驻留，需人工判断是否补发布或人工清理。
+  // 这类 job 已超出上界（超出最近 N 次 或 超过时间兜底窗口），但 publish_status 不是 PUBLISHED，
+  // 按上面的条件其 scan_result / stg_* 会永久驻留，需人工判断是否补发布或人工清理。
   const backlogRows = await client.$queryRawUnsafe<Array<{ jobs: number; shops: number }>>(
     buildPendingPublishBacklogSql(),
     policy.keepJobs,

@@ -5,12 +5,13 @@
  *
  *            1) 配额按店铺独立：shopA 只保留最近 N 个终态 job，shopB 的 job 不受 shopA 影响
  *            2) `publish_status='PENDING'` 的 job 一行都不删（否则发布失败永远无法重试）
- *            3) 时间兜底是「交集」：超出最近 N 次但 finished_at 不到 retentionDays 的 job 不删
+ *            3) 时间兜底是「并集」：超 N 次 或 超 retentionDays 天，任一成立即可删；
+ *               低频店的唯一 job（rn=1）也会因超过 retentionDays 被清（数据最小化）
  *            4) stg_* 经 attempt → task → job 关联删除，保留期的 attempt 的 staging 不被动
  *            5) 删除顺序 usage → target 不触发外键（PGlite 建了真实复合外键）
  *
  * 为什么需要它：生产库只在 Railway 内网，本地无 PG；单测只能断言 SQL 文本，
- * 无法证明窗口函数 + 三条件交集在 PG 上真按预期筛出 id。PGlite 提供真实 PG 语义。
+ * 无法证明窗口函数 + 两上界并集在 PG 上真按预期筛出 id。PGlite 提供真实 PG 语义。
  *
  * 运行（pglite 不入项目依赖，按需临时安装）：
  *   npm i @electric-sql/pglite --no-save
@@ -137,6 +138,8 @@ interface JobFixture {
 const SHOP_A = "shop-a";
 const SHOP_B = "shop-b";
 const SHOP_C = "shop-c";
+/** 低频店：只有一个很早以前的 job —— 用来区分「交集」与「并集」两种兜底语义 */
+const SHOP_D = "shop-d";
 
 /**
  * shopA 有 7 个终态 job（另有 1 个 RUNNING），shopB 2 个，shopC 1 个未发布。
@@ -157,6 +160,8 @@ const JOBS: JobFixture[] = [
   { id: "B2", shopId: SHOP_B, status: "SUCCESS", publishStatus: "PUBLISHED", finishedDaysAgo: 10 },
   // shopC：未发布
   { id: "C1", shopId: SHOP_C, status: "FAILED", publishStatus: "NOT_PUBLISHED", finishedDaysAgo: 50 },
+  // shopD：低频店，唯一 job 已 60 天（rn=1 在配额内，但超时间兜底 → 并集下应删）
+  { id: "D1", shopId: SHOP_D, status: "SUCCESS", publishStatus: "PUBLISHED", finishedDaysAgo: 60 },
 ];
 
 /** 造一个最小 Prisma 兼容客户端，把 $queryRawUnsafe/$executeRawUnsafe 转给 PGlite */
@@ -274,6 +279,7 @@ async function main(): Promise<void> {
     check("A9(RUNNING) 残留行", await jobSurvivors(db, "A9"), 7);
     check("B2(shopB rn=2, 配额内) 残留行", await jobSurvivors(db, "B2"), 7);
     check("C1(NOT_PUBLISHED) 残留行", await jobSurvivors(db, "C1"), 7);
+    check("D1(retention=0 关闭时窗, rn=1 配额内 → 保留) 残留行", await jobSurvivors(db, "D1"), 7);
     check(
       "scan_result_usage 总数",
       await count(db, `SELECT count(*)::int AS n FROM scan_result_usage`),
@@ -282,13 +288,18 @@ async function main(): Promise<void> {
     await db.close();
   }
 
-  // ── 场景 2：N=3、30 天兜底 —— 只能删「超出 N 次 且 超过 30 天」的 ─────────
+  // ── 场景 2：N=3、30 天兜底（并集）—— 超 N 次 **或** 超 30 天都删 ─────────
   {
-    const { db, result } = await runScenario("场景 2：保留最近 3 次 + 30 天兜底", 3, 30);
-    check("deletable_jobs", result.deletable_jobs, 1);
-    check("A0(40d > 30d) 残留行", await jobSurvivors(db, "A0"), 0);
-    check("A1(7d < 30d, 时窗内) 残留行", await jobSurvivors(db, "A1"), 7);
-    check("A2(6d < 30d, 时窗内) 残留行", await jobSurvivors(db, "A2"), 7);
+    const { db, result } = await runScenario("场景 2：保留最近 3 次 + 30 天兜底（并集）", 3, 30);
+    // shopA：rn>3 的已发布 = A2(6d,rn=5)、A1(7d,rn=6)、A0(40d,rn=7) → 3
+    // shopD：rn=1 但在配额内，靠「超 30 天」这一支删除 → 1
+    check("deletable_jobs", result.deletable_jobs, 4);
+    check("A0(40d, 双上界都满足) 残留行", await jobSurvivors(db, "A0"), 0);
+    check("A1(7d, 仅超 N 次) 残留行", await jobSurvivors(db, "A1"), 0);
+    check("A2(6d, 仅超 N 次) 残留行", await jobSurvivors(db, "A2"), 0);
+    check("A4(3d, rn=3 配额内且未超时窗) 残留行", await jobSurvivors(db, "A4"), 7);
+    check("D1(60d, rn=1 但在配额内 —— 并集独有分支) 残留行", await jobSurvivors(db, "D1"), 0);
+    check("A3(PENDING) 残留行", await jobSurvivors(db, "A3"), 7);
     await db.close();
   }
 
@@ -315,7 +326,9 @@ async function main(): Promise<void> {
     for (const line of failures) console.error(`   - ${line}`);
     process.exit(1);
   }
-  console.log("✅ 全部断言通过：配额按店铺独立、PENDING 不删、时窗为交集、stg_* 同步收敛、外键顺序正确。");
+  console.log(
+    "✅ 全部断言通过：配额按店铺独立、PENDING 不删、时间兜底为并集、retention=0 即关闭、stg_* 同步收敛、外键顺序正确。",
+  );
 }
 
 await main();

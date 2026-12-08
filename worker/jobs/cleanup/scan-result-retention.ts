@@ -9,12 +9,21 @@
  * 实际执行在 cleanupStaging.ts，验证脚本（scripts/verify-scan-result-retention.pglite.ts）
  * 直接 import 这里同一段 SQL —— 保证「验的就是线上跑的那句」。
  *
- * ### 可删条件（三条件交集）
- * 1. job 已终结：`status IN ('SUCCESS','PARTIAL_SUCCESS','FAILED') AND finished_at IS NOT NULL`
- * 2. `publish_status = 'PUBLISHED'` —— 缺这条会把发布失败（PENDING）的 job 删掉，
- *    而发布重试只按 scanJobId 读 scan_result，一旦删掉就永远无法重试；
- * 3. 不在同店铺最近 N 个终态 job 之内（`ROW_NUMBER() PARTITION BY shop_id ORDER BY finished_at DESC`）。
- * 另加时间兜底：`finished_at < NOW() - retentionDays`（数据最小化，不是空间手段）。
+ * ### 可删条件
+ * 硬条件（必须同时满足）：
+ *   1. job 已终结：`status IN ('SUCCESS','PARTIAL_SUCCESS','FAILED') AND finished_at IS NOT NULL`
+ *   2. `publish_status = 'PUBLISHED'` —— 缺这条会把发布失败（PENDING）的 job 删掉，
+ *      而发布重试只按 scanJobId 读 scan_result，一旦删掉就永远无法重试。
+ * 两个「上界」取**并集**（满足任一即可删）：
+ *   3. 不在同店铺最近 N 个终态 job 之内（`ROW_NUMBER() PARTITION BY shop_id ORDER BY finished_at DESC`）
+ *   4. 时间兜底：`finished_at < NOW() - retentionDays`（数据最小化，不是空间手段）
+ *
+ * ### 为什么两个上界是并集而不是交集（2026-12-08 修正）
+ * 交集写法下，「超出最近 N 次」还要再满足「超过 retentionDays 天」才会被删。
+ * 生产实测：所有 job 都落在 8 天内 → 每晚 cleanup 恒定 `deletable_jobs=0`，
+ * 即「每店保留最近 N 次」这个空间上界**从未生效**，N 等于没配。
+ * 并集才是「只保留最近 N 次」的直觉语义：超出的立刻删，同时超 30 天的一律删（兜底）。
+ * `retentionDays=0` 表示**关闭时间兜底**（不是「0 天前全删」），故 SQL 里要显式判 `$2 > 0`。
  *
  * ### 为什么先算计划再分批删
  * 窗口函数只能算一次。若把它塞进 `while(true)` 的每批删除里，几万 job 时每批都要全表排序。
@@ -25,7 +34,7 @@
 export interface ScanResultRetentionPolicy {
   /** 每店铺保留的最近扫描次数（按终态 job 的 finished_at 倒序） */
   keepJobs: number;
-  /** 时间兜底：finished_at 早于 N 天的 job 才允许删（0 = 不设时窗） */
+  /** 时间兜底：finished_at 早于 N 天的 job 一律可删（0 = 关闭该兜底，不是全删） */
   retentionDays: number;
 }
 
@@ -94,8 +103,16 @@ export function resolveScanResultRetentionPolicy(input: {
 /**
  * 「待删 scan_job」排名查询。
  *
- * 参数：`$1 = keepJobs (int)`，`$2 = retentionDays (int)`。
+ * 参数：`$1 = keepJobs (int)`，`$2 = retentionDays (int，0 表示关闭时间兜底)`。
  * 返回列：`id`、`shop_id`、`finished_at`（按 finished_at 升序，便于日志与测试稳定）。
+ *
+ * 条件结构：
+ * ```sql
+ * publish_status = 'PUBLISHED'
+ *   AND ( rn > $1                                       -- 上界一：超出最近 N 次
+ *      OR ($2::int > 0 AND finished_at < NOW() - ...) )  -- 上界二：超过 N 天（0 = 关闭）
+ * ```
+ * 两个上界是 OR：任一成立即删。改成 AND 会让配额被时窗完全压制（生产实测恒为 0 行）。
  *
  * 注意：`publish_status` 过滤必须放在**排名之后**。若塞进 CTE 的 WHERE，
  * 「最近 N 个 job」就变成「最近 N 个已发布 job」，PENDING 的 job 不占名额，
@@ -119,18 +136,22 @@ export function buildDeletableScanJobPlanSql(): string {
     )
     SELECT id, shop_id, finished_at
     FROM terminal_jobs
-    WHERE rn > $1
-      AND publish_status = 'PUBLISHED'
-      AND finished_at < NOW() - make_interval(days => $2::int)
+    WHERE publish_status = 'PUBLISHED'
+      AND (
+        rn > $1
+        OR ($2::int > 0 AND finished_at < NOW() - make_interval(days => $2::int))
+      )
     ORDER BY finished_at ASC
   `;
 }
 
 /**
- * 「永久不可删」的积压统计：终态、超出最近 N 次、已过时间窗，但 publish_status 不是 PUBLISHED 的 job。
+ * 「永久不可删」的积压统计：终态、已超出上界（超出最近 N 次 **或** 超过时间兜底窗口）、
+ * 但 publish_status 不是 PUBLISHED 的 job。
  *
  * ### 为什么要单独统计
- * 按三条件交集，这类 job 的 scan_result / stg_* **永远不会被清理**：
+ * 按上面的条件，`publish_status='PUBLISHED'` 是硬条件，所以这类 job 的
+ * scan_result / stg_* **永远不会被清理**：
  * publish 只在扫描结束时入队一次（BullMQ 重试耗尽后没有任何重排路径），
  * 所以一次发布失败就意味着这批中间产物永久驻留。
  * 这不是空间上界的主项（生产实测 63 个 job 里 6 个 PENDING），但必须让它可见 ——
@@ -157,9 +178,11 @@ export function buildPendingPublishBacklogSql(): string {
     )
     SELECT count(*)::int AS jobs, count(DISTINCT shop_id)::int AS shops
     FROM terminal_jobs
-    WHERE rn > $1
-      AND publish_status <> 'PUBLISHED'
-      AND finished_at < NOW() - make_interval(days => $2::int)
+    WHERE publish_status <> 'PUBLISHED'
+      AND (
+        rn > $1
+        OR ($2::int > 0 AND finished_at < NOW() - make_interval(days => $2::int))
+      )
   `;
 }
 

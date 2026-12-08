@@ -5,7 +5,7 @@
  * 覆盖点：
  *   - N 的归一化（默认值 / 上下限 clamp / NaN）
  *   - 分块（整除、余数、空列表、非法 size）
- *   - 计划 SQL 的三条件交集：publish_status 过滤必须在排名**之后**（否则 PENDING job 不占名额）
+ *   - 计划 SQL 的两硬条件 + 两上界并集：publish_status 过滤必须在排名**之后**（否则 PENDING job 不占名额）
  *   - 删除谓词只用一个 JSON 参数，且 stg_* 经 attempt → task → job 关联
  *   - 水位阈值边界：85% 起告警、95% 起熔断
  *
@@ -92,30 +92,41 @@ describe("buildDeletableScanJobPlanSql", () => {
   it("publish_status 过滤出现在排名之后 —— 否则 PENDING job 不占名额，会删掉等重试的 job", () => {
     const publishIndex = sql.indexOf("publish_status = 'PUBLISHED'");
     const rankIndex = sql.indexOf("ROW_NUMBER() OVER (");
-    const outsideCte = sql.indexOf("WHERE rn > $1");
+    const outerWhere = sql.indexOf("FROM terminal_jobs");
 
     expect(rankIndex).toBeGreaterThan(-1);
     expect(publishIndex).toBeGreaterThan(rankIndex);
-    // 过滤条件必须与 rn > $1 同处外层 WHERE（同一段条件块内，中间无 SELECT）
-    expect(outsideCte).toBeGreaterThan(-1);
-    expect(publishIndex).toBeGreaterThan(outsideCte);
-    expect(sql.slice(outsideCte, publishIndex)).not.toContain("SELECT");
+    // 过滤条件必须与 rn 排名判定同处外层 WHERE（同一段条件块内，中间无 SELECT）
+    expect(outerWhere).toBeGreaterThan(rankIndex);
+    expect(publishIndex).toBeGreaterThan(outerWhere);
+    expect(sql.slice(outerWhere, publishIndex)).not.toContain("SELECT");
   });
 
   it("N 与时间窗都走位置参数，且时窗用 make_interval 而不是字符串拼接", () => {
     expect(sql).toContain("rn > $1");
     expect(sql).toContain("make_interval(days => $2::int)");
   });
+
+  it("两个上界取并集（OR）—— 写成 AND 会让配额被时窗压制，生产实测恒为 0 行", () => {
+    // 关键契约：rn > $1 与时间兜底必须由 OR 连接
+    expect(sql).toMatch(/rn > \$1\s*\n\s*OR\s*\(/);
+    expect(sql).not.toMatch(/rn > \$1\s*\n\s*AND/);
+  });
+
+  it("retentionDays=0 表示关闭时间兜底，而不是「0 天前全删」", () => {
+    expect(sql).toContain("$2::int > 0");
+  });
 });
 
 describe("buildPendingPublishBacklogSql", () => {
   const sql = buildPendingPublishBacklogSql();
 
-  it("统计的是「超出 N 次 + 已过时窗 + 非 PUBLISHED」的永不清理积压", () => {
+  it("统计的是「已超出上界 + 非 PUBLISHED」的永不清理积压，且与删除计划同口径（OR）", () => {
     expect(sql).toContain("rn > $1");
     expect(sql).toContain("publish_status <> 'PUBLISHED'");
     expect(sql).toContain("make_interval(days => $2::int)");
     expect(sql).toContain("count(DISTINCT shop_id)");
+    expect(sql).toMatch(/rn > \$1\s*\n\s*OR\s*\(/);
   });
 
   it("只做统计，不含任何 DELETE", () => {
