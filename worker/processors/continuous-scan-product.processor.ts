@@ -6,7 +6,6 @@
 
 import type { Job } from "bullmq";
 import { AltPlane } from "@prisma/client";
-import prisma from "../../server/db/prisma.server";
 import { delayJobForLock } from "../../server/services/gates/lockGate";
 import { checkIncrementalEnabled } from "../../server/services/gates/planGate";
 import { checkScopeForTopic } from "../../server/services/gates/scopeGate";
@@ -22,6 +21,11 @@ import {
   markFailed,
 } from "../../server/modules/scan/continuous/webhook-event.service";
 import { createLogger } from "../../server/utils/logger";
+import {
+  CONVERGE_TX_MAX_WAIT_MS,
+  CONVERGE_TX_TIMEOUT_MS,
+  withLongTransaction,
+} from "../../server/utils/chunked-transaction";
 import { recordMetric } from "../../shared/logger/metrics";
 import type { ContinuousScanProductPayload } from "../../server/queues/continuous-scan.types";
 
@@ -128,55 +132,58 @@ export async function processContinuousScanProductJob(
     const mediaIds = mediaImages.map((m) => m.id);
     let addedImageCount = 0;
     const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      const existingTargets = mediaIds.length
-        ? await tx.altTarget.findMany({
-            where: {
+    await withLongTransaction(
+      async (tx) => {
+        const existingTargets = mediaIds.length
+          ? await tx.altTarget.findMany({
+              where: {
+                shopId,
+                altPlane: AltPlane.FILE_ALT,
+                locale: "default",
+                writeTargetId: { in: mediaIds },
+              },
+              select: { writeTargetId: true },
+            })
+          : [];
+        addedImageCount = mediaIds.length - existingTargets.length;
+
+        // 级联同步写入已发布层（不触碰任何待发布草稿状态）
+        // 必须带上商品 title/handle：否则新建商品的 alt_target.display_title /
+        // display_handle 会写 null，候选列表只能展示「未命名资源」。
+        await convergeProduct(tx, {
+          shopId,
+          productId,
+          mediaImages,
+          productTitle: snapshot.product.title,
+          productHandle: snapshot.product.handle,
+        });
+
+        // 覆盖/插入指纹记录
+        await tx.resourceImageFingerprint.upsert({
+          where: {
+            shopId_resourceType_resourceId: {
               shopId,
-              altPlane: AltPlane.FILE_ALT,
-              locale: "default",
-              writeTargetId: { in: mediaIds },
+              resourceType: "PRODUCT",
+              resourceId: productId,
             },
-            select: { writeTargetId: true },
-          })
-        : [];
-      addedImageCount = mediaIds.length - existingTargets.length;
-
-      // 级联同步写入已发布层（不触碰任何待发布草稿状态）
-      // 必须带上商品 title/handle：否则新建商品的 alt_target.display_title /
-      // display_handle 会写 null，候选列表只能展示「未命名资源」。
-      await convergeProduct(tx, {
-        shopId,
-        productId,
-        mediaImages,
-        productTitle: snapshot.product.title,
-        productHandle: snapshot.product.handle,
-      });
-
-      // 覆盖/插入指纹记录
-      await tx.resourceImageFingerprint.upsert({
-        where: {
-          shopId_resourceType_resourceId: {
+          },
+          create: {
             shopId,
             resourceType: "PRODUCT",
             resourceId: productId,
+            fingerprintHash: fp,
+            lastProcessedWebhookId: latestWebhookEventId,
+            lastProcessedAt: now,
           },
-        },
-        create: {
-          shopId,
-          resourceType: "PRODUCT",
-          resourceId: productId,
-          fingerprintHash: fp,
-          lastProcessedWebhookId: latestWebhookEventId,
-          lastProcessedAt: now,
-        },
-        update: {
-          fingerprintHash: fp,
-          lastProcessedWebhookId: latestWebhookEventId,
-          lastProcessedAt: now,
-        },
-      });
-    });
+          update: {
+            fingerprintHash: fp,
+            lastProcessedWebhookId: latestWebhookEventId,
+            lastProcessedAt: now,
+          },
+        });
+      },
+      { timeout: CONVERGE_TX_TIMEOUT_MS, maxWait: CONVERGE_TX_MAX_WAIT_MS },
+    );
 
     // 10. WebhookEvent 标记为 PROCESSED，完成全部操作
     await markProcessed(latestWebhookEventId, {

@@ -22,6 +22,27 @@ export const CHUNKED_TX_TIMEOUT_MS = 30_000;
 export const CHUNKED_TX_MAX_WAIT_MS = 10_000;
 
 /**
+ * 单资源(商品/集合)收敛事务的超时上限(毫秒)。
+ *
+ * 由来: 增量扫描按"一个资源一个事务"提交, 而单商品事务内的 SQL 往返次数由该商品
+ * 携带的图片数决定 —— `convergeProduct` 对每张图做 `altTarget` + `imageUsage` 两次
+ * upsert, 再对每个 target 做 candidate upsert 与投影重建, 200 张图约 600 次以上往返。
+ * 生产库(Railway 内网)单次往返远慢于本机, Prisma 交互式事务默认 5s 必然被打穿:
+ * 2026-12-08 生产日志 err.code=P2028 / err.meta.timeout=5000 / err.meta.timeTaken=5153,
+ * 25 个商品 × 200 图全部重试 5 次后进入 FAILED。
+ *
+ * 取值: 真实店铺实测收敛约 100ms/target(上界), 200 图约 20s, 取 3 倍余量。
+ * 若仍超时, 说明单资源的数据形状已不适合单事务收敛, 应改分块语义而非继续抬超时。
+ */
+export const CONVERGE_TX_TIMEOUT_MS = 60_000;
+
+/**
+ * 单资源收敛事务排队等待连接的上限(毫秒)。
+ * 连接池自身 connectionTimeoutMillis 为 5s, 此处只覆盖 Prisma 默认 2s 到 5s 之间的排队段。
+ */
+export const CONVERGE_TX_MAX_WAIT_MS = 10_000;
+
+/**
  * 将数组按固定大小切分为若干块。
  * size <= 0 时直接返回整数组, 避免死循环。
  */

@@ -6,7 +6,6 @@
 
 import type { Job } from "bullmq";
 import { AltPlane } from "@prisma/client";
-import prisma from "../../server/db/prisma.server";
 import { delayJobForLock } from "../../server/services/gates/lockGate";
 import { checkIncrementalEnabled } from "../../server/services/gates/planGate";
 import { checkScopeForTopic } from "../../server/services/gates/scopeGate";
@@ -22,6 +21,11 @@ import {
   markFailed,
 } from "../../server/modules/scan/continuous/webhook-event.service";
 import { createLogger } from "../../server/utils/logger";
+import {
+  CONVERGE_TX_MAX_WAIT_MS,
+  CONVERGE_TX_TIMEOUT_MS,
+  withLongTransaction,
+} from "../../server/utils/chunked-transaction";
 import { recordMetric } from "../../shared/logger/metrics";
 import type { ContinuousScanCollectionPayload } from "../../server/queues/continuous-scan.types";
 
@@ -122,51 +126,54 @@ export async function processContinuousScanCollectionJob(
     //    addedImageCount：集合封面图此前不存在时记 1，作为增量扫描成果写入 result_summary。
     let addedImageCount = 0;
     const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      const existingTarget = await tx.altTarget.findFirst({
-        where: {
+    await withLongTransaction(
+      async (tx) => {
+        const existingTarget = await tx.altTarget.findFirst({
+          where: {
+            shopId,
+            altPlane: AltPlane.COLLECTION_IMAGE_ALT,
+            writeTargetId: collectionId,
+            locale: "default",
+          },
+          select: { id: true },
+        });
+        addedImageCount = collectionImage && !existingTarget ? 1 : 0;
+
+        // 级联同步写入已发布层（不触碰任何待发布草稿状态）
+        await convergeCollection(tx, {
           shopId,
-          altPlane: AltPlane.COLLECTION_IMAGE_ALT,
-          writeTargetId: collectionId,
-          locale: "default",
-        },
-        select: { id: true },
-      });
-      addedImageCount = collectionImage && !existingTarget ? 1 : 0;
+          collectionId,
+          image: collectionImage
+            ? { url: collectionImage.url, alt: collectionImage.altText }
+            : null,
+        });
 
-      // 级联同步写入已发布层（不触碰任何待发布草稿状态）
-      await convergeCollection(tx, {
-        shopId,
-        collectionId,
-        image: collectionImage
-          ? { url: collectionImage.url, alt: collectionImage.altText }
-          : null,
-      });
-
-      // 覆盖/插入指纹记录
-      await tx.resourceImageFingerprint.upsert({
-        where: {
-          shopId_resourceType_resourceId: {
+        // 覆盖/插入指纹记录
+        await tx.resourceImageFingerprint.upsert({
+          where: {
+            shopId_resourceType_resourceId: {
+              shopId,
+              resourceType: "COLLECTION",
+              resourceId: collectionId,
+            },
+          },
+          create: {
             shopId,
             resourceType: "COLLECTION",
             resourceId: collectionId,
+            fingerprintHash: fp,
+            lastProcessedWebhookId: latestWebhookEventId,
+            lastProcessedAt: now,
           },
-        },
-        create: {
-          shopId,
-          resourceType: "COLLECTION",
-          resourceId: collectionId,
-          fingerprintHash: fp,
-          lastProcessedWebhookId: latestWebhookEventId,
-          lastProcessedAt: now,
-        },
-        update: {
-          fingerprintHash: fp,
-          lastProcessedWebhookId: latestWebhookEventId,
-          lastProcessedAt: now,
-        },
-      });
-    });
+          update: {
+            fingerprintHash: fp,
+            lastProcessedWebhookId: latestWebhookEventId,
+            lastProcessedAt: now,
+          },
+        });
+      },
+      { timeout: CONVERGE_TX_TIMEOUT_MS, maxWait: CONVERGE_TX_MAX_WAIT_MS },
+    );
 
     // 10. WebhookEvent 标记为 PROCESSED，完成全部操作
     await markProcessed(latestWebhookEventId, {
