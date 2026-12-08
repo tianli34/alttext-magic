@@ -32,6 +32,8 @@ interface CliOptions {
   imageHost: string;
   /** 变体 SKU 前缀。分批导入时需区分, 避免与既有商品重复(Shopify 不校验唯一, 但重复会干扰库存/对账) */
   skuPrefix: string;
+  /** 起始序号(0 基)。分批导入时用同一 handle/sku 前缀 + 递增 start-index, 保持命名连号 */
+  startIndex: number;
 }
 
 const HEADER = [
@@ -89,12 +91,16 @@ function parseArgs(argv: string[]): CliOptions {
 
   const products = Number(map.get("products") ?? "1");
   const imagesPerProduct = Number(map.get("images-per-product") ?? "5");
+  const startIndex = Number(map.get("start-index") ?? "0");
 
   if (!Number.isInteger(products) || products <= 0) {
     throw new Error(`--products 必须是正整数，收到: ${products}`);
   }
   if (!Number.isInteger(imagesPerProduct) || imagesPerProduct <= 0) {
     throw new Error(`--images-per-product 必须是正整数，收到: ${imagesPerProduct}`);
+  }
+  if (!Number.isInteger(startIndex) || startIndex < 0) {
+    throw new Error(`--start-index 必须是非负整数，收到: ${startIndex}`);
   }
   if (imagesPerProduct > MAX_IMAGES_PER_PRODUCT) {
     throw new Error(
@@ -109,6 +115,7 @@ function parseArgs(argv: string[]): CliOptions {
     handlePrefix: map.get("handle-prefix") ?? "perf-import",
     imageHost: map.get("image-host") ?? "placehold.co",
     skuPrefix: map.get("sku-prefix") ?? "PERF",
+    startIndex,
   };
 }
 
@@ -142,8 +149,10 @@ function generate(options: CliOptions): { csv: string; imageCount: number; rowCo
   let globalIndex = 0;
 
   for (let p = 0; p < options.products; p++) {
-    const handle = `${options.handlePrefix}-${String(p + 1).padStart(4, "0")}`;
-    const sku = `${options.skuPrefix}-${String(p + 1).padStart(4, "0")}`;
+    // 序号 = 起始偏移 + 批内序号, 让多批导入的 handle/SKU 保持连号且互不冲突
+    const seq = String(options.startIndex + p + 1).padStart(4, "0");
+    const handle = `${options.handlePrefix}-${seq}`;
+    const sku = `${options.skuPrefix}-${seq}`;
 
     for (let i = 0; i < options.imagesPerProduct; i++) {
       const imageSrc = buildImageUrl(options.imageHost, globalIndex, handle, i + 1);
@@ -154,7 +163,7 @@ function generate(options: CliOptions): { csv: string; imageCount: number; rowCo
         lines.push(
           buildRow({
             Handle: handle,
-            Title: `Perf Import ${String(p + 1).padStart(4, "0")}`,
+            Title: `Perf Import ${seq}`,
             "Body (HTML)": "<p>Automated performance test product.</p>",
             Vendor: "PerfTest",
             Type: "Perf",
