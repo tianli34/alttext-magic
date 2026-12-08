@@ -112,6 +112,23 @@ export interface DeriveComputationResult {
   warnings: DeriveWarning[];
 }
 
+/**
+ * 落库进度快照（供上层刷新 Redis 心跳 / 展示实时进度）。
+ *
+ * 只描述「已写入多少」，不参与任何结果计算；targets 与 usages 分阶段写入，
+ * 因此前者的 completed 会先涨满、后者随后才开始累计。
+ */
+export interface DerivePersistProgress {
+  persistedTargets: number;
+  totalTargets: number;
+  persistedUsages: number;
+  totalUsages: number;
+}
+
+export type DerivePersistProgressReporter = (
+  progress: DerivePersistProgress,
+) => void | Promise<void>;
+
 interface ProductStagingRow {
   productId: string;
   title: string;
@@ -160,7 +177,10 @@ interface DerivePersistence {
     scanJobId: string;
     writeTargetIds: string[];
   }): Promise<ExistingFileAltTarget[]>;
-  persistDerivedResults(result: DeriveComputationResult): Promise<void>;
+  persistDerivedResults(
+    result: DeriveComputationResult,
+    onProgress?: DerivePersistProgressReporter,
+  ): Promise<void>;
 }
 
 const defaultPersistence: DerivePersistence = {
@@ -275,8 +295,8 @@ const defaultPersistence: DerivePersistence = {
       },
     });
   },
-  async persistDerivedResults(result) {
-    await persistDerivedResults(result);
+  async persistDerivedResults(result, onProgress) {
+    await persistDerivedResults(result, onProgress);
   },
 };
 
@@ -296,6 +316,14 @@ export function resetDerivePersistenceForTests(): void {
 
 export interface DeriveAndPersistInput {
   scanTaskAttemptId: string;
+  /**
+   * 落库进度回调（可选）。
+   *
+   * 存在的唯一目的是长任务心跳：derive 在图片量大时（生产实测 5503 张图 13.5 分钟）
+   * 全程没有 Redis 进度更新，会被 scan-timeout 兜底误判为卡死并整单标记失败。
+   * 回调抛错不得中断落库，本模块内部已吞掉异常。
+   */
+  onPersistProgress?: DerivePersistProgressReporter;
 }
 
 export interface DeriveExecutionResult {
@@ -419,7 +447,10 @@ export async function deriveAndPersistScanResults(
     }
   }
 
-  await derivePersistence.persistDerivedResults(result);
+  await derivePersistence.persistDerivedResults(
+    result,
+    input.onPersistProgress,
+  );
 
   for (const warning of result.warnings) {
     logger.warn(
@@ -843,21 +874,70 @@ function isAltEmpty(value: string | null | undefined): boolean {
 }
 
 /**
+ * 进度上报的最小间隔（毫秒）。
+ *
+ * 每 100 行一块都会落库完成，若每块都写一次 Redis，小店铺会产生大量无意义写入；
+ * 按时间节流后仍远小于 scan-timeout 的 10 分钟判定窗口（导出见下）。
+ */
+const DERIVE_PROGRESS_REPORT_MIN_INTERVAL_MS = 3_000;
+
+/**
  * 将派生结果分块写入结果层。
  *
  * 分块而非单事务的原因: Prisma 交互式事务默认 5s 超时, 大店铺(商品数上千)会抛
  * "expired transaction" 导致整批 derive 失败。所有写入均为按唯一键 upsert, 分块后
  * 重复执行幂等, 失败重试可安全重跑。
+ *
+ * onProgress 用于刷新扫描进度心跳: 生产实测 5503 张图的 derive 耗时 13.5 分钟,
+ * 期间若无 updatedAt 更新会被 scan-timeout（10 分钟阈值）误杀。回调异常只记日志，
+ * 不影响落库主链路。
  */
 async function persistDerivedResults(
   result: DeriveComputationResult,
+  onProgress?: DerivePersistProgressReporter,
 ): Promise<void> {
+  let persistedTargets = 0;
+  let persistedUsages = 0;
+  let lastReportedAt = 0;
+
+  const report = async (final: boolean): Promise<void> => {
+    if (!onProgress) {
+      return;
+    }
+
+    const now = Date.now();
+    if (!final && now - lastReportedAt < DERIVE_PROGRESS_REPORT_MIN_INTERVAL_MS) {
+      return;
+    }
+    lastReportedAt = now;
+
+    try {
+      await onProgress({
+        persistedTargets,
+        totalTargets: result.targets.length,
+        persistedUsages,
+        totalUsages: result.usages.length,
+      });
+    } catch (error) {
+      logger.warn(
+        {
+          err: error instanceof Error ? error.message : String(error),
+          persistedTargets,
+          persistedUsages,
+        },
+        "derive.progress-report-failed",
+      );
+    }
+  };
+
   for (const targetBatch of chunkArray(result.targets, DERIVE_PERSIST_CHUNK_SIZE)) {
     await withLongTransaction(async (tx) => {
       for (const target of targetBatch) {
         await upsertResultTarget(tx, target);
       }
     });
+    persistedTargets += targetBatch.length;
+    await report(false);
   }
 
   for (const usageBatch of chunkArray(result.usages, DERIVE_PERSIST_CHUNK_SIZE)) {
@@ -866,7 +946,12 @@ async function persistDerivedResults(
         await upsertResultUsage(tx, usage);
       }
     });
+    persistedUsages += usageBatch.length;
+    await report(false);
   }
+
+  // 末次强制上报：保证上层看到终值（即使总量为 0 或最后一块被节流跳过）
+  await report(true);
 }
 
 async function upsertResultTarget(

@@ -456,6 +456,48 @@ export async function updateScanProgressPhase(
 }
 
 /**
+ * 刷新扫描进度心跳：只更新 updatedAt（可选附带 message）。
+ *
+ * 用途：derive / parse 这类「耗时较长但期间计数无明显变化」的长阶段，
+ * 每完成一批工作调用一次，把「作业还活着」的信号写进 Redis。
+ *
+ * 为什么必须有：scan-timeout 兜底以 Redis progress.updatedAt 作为唯一存活信号，
+ * 超过 RUNNING_SCAN_STALE_TIMEOUT_MS（10 分钟）没有更新就整单标记失败。
+ * 2026-12-08 生产事故：PRODUCT_MEDIA 5503 张图的 derive 阶段耗时 13.5 分钟且
+ * 全程不写 updatedAt，被误判超时 → 该资源 5503 张图全部丢弃（job 变 PARTIAL_SUCCESS）。
+ *
+ * 键不存在时不写入：进度已被清理说明作业已收敛，复活孤立键会把前端拉回运行中。
+ *
+ * @returns 是否写入了心跳（false 表示进度键已不存在）
+ */
+export async function touchScanProgress(
+  scanJobId: string,
+  message?: string,
+): Promise<boolean> {
+  const key = getScanProgressKey(scanJobId);
+  const redis = queueConnection;
+
+  const exists = await redis.exists(key);
+  if (!exists) {
+    return false;
+  }
+
+  const update: Record<string, string> = {
+    updatedAt: new Date().toISOString(),
+  };
+  if (message) {
+    update.message = message;
+  }
+
+  await redis.hset(key, update);
+  await redis.expire(key, SCAN_PROGRESS_TTL_SECONDS);
+
+  logger.debug({ scanJobId, message }, "Redis scan progress heartbeat touched");
+
+  return true;
+}
+
+/**
  * 更新扫描进度：标记为最终状态（SUCCESS / PARTIAL_SUCCESS / FAILED）。
  *
  * @param scanJobId scan_job 的主键

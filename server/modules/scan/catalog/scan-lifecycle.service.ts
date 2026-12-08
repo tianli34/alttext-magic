@@ -11,6 +11,7 @@ import {
   incrementScanProcessedImages,
   addScanResourceProcessedImages,
   setScanProgressStatus,
+  touchScanProgress,
 } from "../../../sse/progress-publisher";
 import { releaseLockByType } from "../../lock/operation-lock.service";
 import prisma from "../../../db/prisma.server";
@@ -145,6 +146,26 @@ export async function processDeriveScanTask(
   try {
     const result = await deriveFlowDependencies.deriveAndPersistScanResults({
       scanTaskAttemptId,
+      // 长任务心跳：derive 落库分块写入期间持续刷新 updatedAt，
+      // 避免 scan-timeout（10 分钟无更新即判失败）把仍在正常写入的作业误杀。
+      onPersistProgress: async (progress) => {
+        const writingUsages =
+          progress.persistedTargets >= progress.totalTargets &&
+          progress.totalUsages > 0;
+        const done = writingUsages
+          ? progress.persistedUsages
+          : progress.persistedTargets;
+        const total = writingUsages
+          ? progress.totalUsages
+          : progress.totalTargets;
+
+        await touchScanProgress(
+          scanJobId,
+          writingUsages
+            ? `正在写入图片用途…（${done}/${total}）`
+            : `正在写入扫描结果…（${done}/${total}）`,
+        );
+      },
     });
 
     if (result.skipped) {

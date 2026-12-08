@@ -36,6 +36,7 @@ import {
   updateScanProgressPhase,
   addScanTotalImages,
   addScanResourceTotalImages,
+  touchScanProgress,
 } from "../../../sse/progress-publisher";
 import {
   loadActiveDecorativeTargetKeys,
@@ -474,6 +475,32 @@ async function parseByResourceType(
   // 解析期实时统计：装饰性目标键每个 attempt 读一次，逐批比对即可
   const decorativeKeys = await loadDecorativeKeysSafely(shopId, scanJobId);
 
+  // 解析阶段心跳：每 flush 一批（500 行）刷新一次 Redis updatedAt。
+  // scan-timeout 兜底以 updatedAt 判断作业是否还在推进，大店铺解析可能远超 10 分钟，
+  // 没有心跳会被误判卡死。心跳失败只记日志，不影响解析主链路。
+  let flushedRows = 0;
+  const heartbeat = async (batchRowCount: number): Promise<void> => {
+    flushedRows += batchRowCount;
+    try {
+      await touchScanProgress(
+        scanJobId,
+        `正在解析 ${resourceType} 数据…（已处理 ${flushedRows} 行）`,
+      );
+    } catch (error) {
+      logger.warn(
+        {
+          shopId,
+          scanJobId,
+          scanTaskAttemptId,
+          resourceType,
+          flushedRows,
+          err: error instanceof Error ? error.message : String(error),
+        },
+        "parse-bulk.heartbeat-failed",
+      );
+    }
+  };
+
   switch (resourceType) {
     case "ARTICLE_IMAGE": {
       const handler = createArticleRowHandler();
@@ -487,6 +514,7 @@ async function parseByResourceType(
             batch: { resourceType, rows },
             decorativeKeys,
           });
+          await heartbeat(rows.length);
         },
         onProgress: (stats) => {
           logger.debug(
@@ -516,6 +544,7 @@ async function parseByResourceType(
             batch: { resourceType, rows },
             decorativeKeys,
           });
+          await heartbeat(rows.length);
         },
       });
       break;
@@ -533,6 +562,7 @@ async function parseByResourceType(
             batch: { resourceType, rows },
             decorativeKeys,
           });
+          await heartbeat(rows.length);
         },
       });
       break;
@@ -550,6 +580,7 @@ async function parseByResourceType(
             batch: { resourceType, rows },
             decorativeKeys,
           });
+          await heartbeat(rows.length);
         },
         onProgress: (stats) => {
           logger.debug(
