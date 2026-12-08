@@ -55,15 +55,15 @@ log("prisma migrate deploy done");
  * 参数有效性已在容器内验证（v8.getHeapStatistics().heap_size_limit）：
  *   默认 → 259MB；=96 → 99MB；=160 → 163MB。
  *
- * 取值依据（2026-12-08 生产实测，两轮扫描）：
- * - 首轮 112/144 后 worker 峰值由 369MB 降到 318MB，但 cgroup 仍到 95%；
- * - 318MB = heap 上限 147 + native ~171，说明堆是被 V8 惰性 GC 填满的，不是需求的；
- * - 业务存活对象实测仅约 10MB（publish 全量读 7163 行），112MB 有约 10 倍余量；
- * - 若压得过低会打出明确的 `FATAL ERROR: Reached heap limit`，可由这两个环境变量
- *   即时回调，无需改代码。
+ * 取值依据（2026-12-08 生产实测，三轮扫描）：
+ * - 首轮 112/144: worker 峰值 369→318MB，cgroup 463/488MB（95%）；
+ * - 二轮 112/112: cgroup 峰值降到 330MB（67%），但 worker 连续两次
+ *   `FATAL ERROR: Reached heap limit` 崩溃 ⇒ **112MB 低于真实堆需求**；
+ * - 因此 worker 取 144MB（已验证可跑完全量扫描）。真实堆需求在 112~147 之间，
+ *   剩余空间只能靠削减 native（tsx 运行时约占 30MB）而不是继续压堆。
  */
 const WEB_MAX_OLD_SPACE_MB = process.env.WEB_MAX_OLD_SPACE_MB ?? "112";
-const WORKER_MAX_OLD_SPACE_MB = process.env.WORKER_MAX_OLD_SPACE_MB ?? "112";
+const WORKER_MAX_OLD_SPACE_MB = process.env.WORKER_MAX_OLD_SPACE_MB ?? "144";
 
 /** web：React Router 生产服务，关键进程 */
 const WEB_ARGS = [
