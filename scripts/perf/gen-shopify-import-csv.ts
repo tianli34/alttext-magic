@@ -118,16 +118,17 @@ function buildRow(values: RowValues): string {
 
 /**
  * 生成占位图 URL。
- * 用 globalIndex 轮转颜色 + 唯一文字，保证任意两张图内容不同。
+ * 用 globalIndex 轮转颜色 + Handle 前缀隔离的唯文字，保证任意两张图内容不同。
+ * 文字里带 handle 前缀，避免不同批次（试点 / 批量）生成出相同 URL。
  */
 function buildImageUrl(
   imageHost: string,
   globalIndex: number,
-  productIndex: number,
+  handle: string,
   imageIndex: number,
 ): string {
   const color = COLORS[globalIndex % COLORS.length] ?? COLORS[0];
-  const text = encodeURIComponent(`perf-p${productIndex}-i${imageIndex}`);
+  const text = encodeURIComponent(`${handle}-i${imageIndex}`);
   return `https://${imageHost}/1200x1200/${color}/FFFFFF.png?text=${text}`;
 }
 
@@ -140,7 +141,7 @@ function generate(options: CliOptions): { csv: string; imageCount: number; rowCo
     const sku = `PERF-${String(p + 1).padStart(4, "0")}`;
 
     for (let i = 0; i < options.imagesPerProduct; i++) {
-      const imageSrc = buildImageUrl(options.imageHost, globalIndex, p + 1, i + 1);
+      const imageSrc = buildImageUrl(options.imageHost, globalIndex, handle, i + 1);
       globalIndex += 1;
 
       if (i === 0) {
@@ -211,7 +212,12 @@ function main(): void {
         dataRows: result.rowCount,
         sizeKb: Number(sizeKb),
         imageHost: options.imageHost,
-        sampleImageUrl: buildImageUrl(options.imageHost, 0, 1, 1),
+        sampleImageUrl: buildImageUrl(
+          options.imageHost,
+          0,
+          `${options.handlePrefix}-0001`,
+          1,
+        ),
       },
       null,
       2,
