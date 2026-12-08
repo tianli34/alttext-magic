@@ -5,13 +5,13 @@
  * 设计要点:
  * - derive 只消费单个成功 attempt 的 staging 数据
  * - `FILE_ALT` 需要在 `PRODUCT_MEDIA` / `FILES` 间共享 target，但 usage 需分别保留
- * - 通过唯一键 upsert 保证重复执行稳定
+ * - 按唯一键批量 upsert 保证重复执行稳定（每块 3 次往返，与行数无关，见 persistDerivedResults）
  * - 若同一 `FILE_ALT` 出现字段冲突，记录告警并按“非空优先、当前写入胜出”合并
  */
+import { Prisma } from "@prisma/client";
 import type {
   AltPlane,
   ImageUsageType,
-  Prisma,
   ScanResourceType,
   ScanTaskAttemptStatus,
   ScanTaskStatus,
@@ -19,6 +19,10 @@ import type {
 import prisma from "../../../db/prisma.server";
 import { createLogger } from "../../../utils/logger";
 import { chunkArray, withLongTransaction } from "../../../utils/chunked-transaction";
+import {
+  buildResultTargetUpdateQuery,
+  buildResultUsageUpdateQuery,
+} from "./derive-batch.sql";
 
 const logger = createLogger({ module: "derive-service" });
 
@@ -26,11 +30,16 @@ const DEFAULT_LOCALE = "default";
 
 /**
  * 派生结果落库的分块大小。
- * 单块内逐行 upsert(每行约 2 次往返: 命中唯一键 + 写入), 100 行约 200 次往返,
- * 在线上库网络往返下的耗时仍远低于单块 30s 超时; 与 publish 的 PUBLISH_CHUNK_SIZE 保持一致。
- * 原实现把整批写入塞进单个默认 5s 事务, 约 1100 个商品即整批失败。
+ *
+ * 每块固定 3 次往返（查已有 1 + createMany 1 + 批量 UPDATE 1），与块内行数无关；
+ * 500 行/块时 5503 个目标约 12 块、36 次往返，线上库(单次往返约 70ms)量级为数秒。
+ *
+ * 历史: 原实现逐行 `upsert`（每行 2 次往返），生产 5503 张图的 derive 耗时 13.5 分钟
+ * （约 1.1 万次串行往返），并因此触发 scan-timeout 的 10 分钟无进度判定被误杀。
+ * 参数 500 兼顾「单条 SQL 体积」（11 列 × 500 行 ≈ 5500 个绑定参数，远低于 65535 上限）
+ * 与「单块失败回滚的影响面」。
  */
-const DERIVE_PERSIST_CHUNK_SIZE = 100;
+const DERIVE_PERSIST_CHUNK_SIZE = 500;
 const FILE_ALT_RESOURCE_TYPES = ["PRODUCT_MEDIA", "FILES"] as const;
 type FileAltResourceType = (typeof FILE_ALT_RESOURCE_TYPES)[number];
 
@@ -850,7 +859,7 @@ function dedupeUsages(usages: DerivedUsageRecord[]): DerivedUsageRecord[] {
   return [...result.values()];
 }
 
-function uniqueValues(values: string[]): string[] {
+function uniqueValues<T>(values: readonly T[]): T[] {
   return [...new Set(values)];
 }
 
@@ -882,10 +891,10 @@ function isAltEmpty(value: string | null | undefined): boolean {
 const DERIVE_PROGRESS_REPORT_MIN_INTERVAL_MS = 3_000;
 
 /**
- * 将派生结果分块写入结果层。
+ * 将派生结果分块批量写入结果层。
  *
  * 分块而非单事务的原因: Prisma 交互式事务默认 5s 超时, 大店铺(商品数上千)会抛
- * "expired transaction" 导致整批 derive 失败。所有写入均为按唯一键 upsert, 分块后
+ * "expired transaction" 导致整批 derive 失败。所有写入均按唯一键 upsert 语义, 分块后
  * 重复执行幂等, 失败重试可安全重跑。
  *
  * onProgress 用于刷新扫描进度心跳: 生产实测 5503 张图的 derive 耗时 13.5 分钟,
@@ -932,9 +941,7 @@ async function persistDerivedResults(
 
   for (const targetBatch of chunkArray(result.targets, DERIVE_PERSIST_CHUNK_SIZE)) {
     await withLongTransaction(async (tx) => {
-      for (const target of targetBatch) {
-        await upsertResultTarget(tx, target);
-      }
+      await upsertResultTargetsBatch(tx, targetBatch);
     });
     persistedTargets += targetBatch.length;
     await report(false);
@@ -942,9 +949,7 @@ async function persistDerivedResults(
 
   for (const usageBatch of chunkArray(result.usages, DERIVE_PERSIST_CHUNK_SIZE)) {
     await withLongTransaction(async (tx) => {
-      for (const usage of usageBatch) {
-        await upsertResultUsage(tx, usage);
-      }
+      await upsertResultUsagesBatch(tx, usageBatch);
     });
     persistedUsages += usageBatch.length;
     await report(false);
@@ -954,77 +959,210 @@ async function persistDerivedResults(
   await report(true);
 }
 
-async function upsertResultTarget(
-  tx: Prisma.TransactionClient,
-  target: DerivedTargetRecord,
-): Promise<void> {
-  await tx.scanResultTarget.upsert({
-    where: {
-      shopId_scanJobId_altPlane_writeTargetId_locale: {
-        shopId: target.shopId,
-        scanJobId: target.scanJobId,
-        altPlane: target.altPlane,
-        writeTargetId: target.writeTargetId,
-        locale: target.locale,
-      },
-    },
-    create: {
-      shopId: target.shopId,
-      scanJobId: target.scanJobId,
-      resourceType: target.resourceType,
-      altPlane: target.altPlane,
-      writeTargetId: target.writeTargetId,
-      locale: target.locale,
-      displayTitle: target.displayTitle,
-      displayHandle: target.displayHandle,
-      previewUrl: target.previewUrl,
-      currentAltText: target.currentAltText,
-      currentAltEmpty: target.currentAltEmpty,
-    },
-    update: {
-      displayTitle: target.displayTitle,
-      displayHandle: target.displayHandle,
-      previewUrl: target.previewUrl,
-      currentAltText: target.currentAltText,
-      currentAltEmpty: target.currentAltEmpty,
-    },
-  });
+/** target 唯一键：与 schema `@@unique([shopId, scanJobId, altPlane, writeTargetId, locale])` 一致 */
+function targetKeyOf(row: {
+  shopId: string;
+  scanJobId: string;
+  altPlane: AltPlane;
+  writeTargetId: string;
+  locale: string;
+}): string {
+  return [
+    row.shopId,
+    row.scanJobId,
+    row.altPlane,
+    row.writeTargetId,
+    row.locale,
+  ].join("::");
 }
 
-async function upsertResultUsage(
+/** usage 唯一键：与 schema `@@unique([shopId, scanJobId, resourceType, altPlane, writeTargetId, usageType, usageId])` 一致 */
+function usageKeyOf(row: {
+  shopId: string;
+  scanJobId: string;
+  resourceType: ScanResourceType;
+  altPlane: AltPlane;
+  writeTargetId: string;
+  usageType: ImageUsageType;
+  usageId: string;
+}): string {
+  return [
+    row.shopId,
+    row.scanJobId,
+    row.resourceType,
+    row.altPlane,
+    row.writeTargetId,
+    row.usageType,
+    row.usageId,
+  ].join("::");
+}
+
+/**
+ * 批量 upsert scan_result_target。
+ *
+ * 语义等价于逐行 `scanResultTarget.upsert`（含「更新分支不回写 resourceType」），
+ * 但把 2N 次串行往返压成固定 3 次：查已有 1 + 建缺失 1 + 批量更新已有 1。
+ * 范式与 `server/modules/scan/altTargetBatch.ts` 一致（createMany 不回传主键，
+ * 已有行走参数化 `UPDATE ... FROM (VALUES ...)`）。
+ */
+async function upsertResultTargetsBatch(
   tx: Prisma.TransactionClient,
-  usage: DerivedUsageRecord,
+  targets: readonly DerivedTargetRecord[],
 ): Promise<void> {
-  await tx.scanResultUsage.upsert({
+  if (targets.length === 0) {
+    return;
+  }
+
+  const idByKey = await loadExistingTargetIds(tx, targets);
+
+  const toCreate = targets.filter((row) => !idByKey.has(targetKeyOf(row)));
+
+  if (toCreate.length > 0) {
+    await tx.scanResultTarget.createMany({
+      data: toCreate.map((row) => ({
+        shopId: row.shopId,
+        scanJobId: row.scanJobId,
+        resourceType: row.resourceType,
+        altPlane: row.altPlane,
+        writeTargetId: row.writeTargetId,
+        locale: row.locale,
+        displayTitle: row.displayTitle,
+        displayHandle: row.displayHandle,
+        previewUrl: row.previewUrl,
+        currentAltText: row.currentAltText,
+        currentAltEmpty: row.currentAltEmpty,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  const toUpdate = targets
+    .map((row) => ({ id: idByKey.get(targetKeyOf(row)), row }))
+    .filter(
+      (entry): entry is { id: string; row: DerivedTargetRecord } =>
+        typeof entry.id === "string",
+    );
+
+  if (toUpdate.length === 0) {
+    return;
+  }
+
+  await tx.$executeRaw(buildResultTargetUpdateQuery(toUpdate));
+}
+
+/**
+ * 批量 upsert scan_result_usage。
+ *
+ * 语义等价于逐行 `scanResultUsage.upsert`（更新分支回写 locale/title/handle/positionIndex）。
+ * 注意 usage 的唯一键**不含 locale**，locale 只作为可更新字段。
+ * 调用方保证 target 已先行写入：usage 对 target 有 (shopId, scanJobId, altPlane,
+ * writeTargetId, locale) 外键，顺序颠倒会直接外键冲突。
+ */
+async function upsertResultUsagesBatch(
+  tx: Prisma.TransactionClient,
+  usages: readonly DerivedUsageRecord[],
+): Promise<void> {
+  if (usages.length === 0) {
+    return;
+  }
+
+  const idByKey = await loadExistingUsageIds(tx, usages);
+
+  const toCreate = usages.filter((row) => !idByKey.has(usageKeyOf(row)));
+
+  if (toCreate.length > 0) {
+    await tx.scanResultUsage.createMany({
+      data: toCreate.map((row) => ({
+        shopId: row.shopId,
+        scanJobId: row.scanJobId,
+        resourceType: row.resourceType,
+        altPlane: row.altPlane,
+        writeTargetId: row.writeTargetId,
+        locale: row.locale,
+        usageType: row.usageType,
+        usageId: row.usageId,
+        title: row.title,
+        handle: row.handle,
+        positionIndex: row.positionIndex,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  const toUpdate = usages
+    .map((row) => ({ id: idByKey.get(usageKeyOf(row)), row }))
+    .filter(
+      (entry): entry is { id: string; row: DerivedUsageRecord } =>
+        typeof entry.id === "string",
+    );
+
+  if (toUpdate.length === 0) {
+    return;
+  }
+
+  await tx.$executeRaw(buildResultUsageUpdateQuery(toUpdate));
+}
+
+/**
+ * 读取本批 target 已存在的行 id。
+ *
+ * 用 shopId/scanJobId/altPlane/writeTargetId/locale 的交叉笛卡尔条件做粗筛（走唯一索引），
+ * 再在内存里按完整唯一键精确匹配 —— Prisma 无法用元组 IN 表达复合唯一键。
+ */
+async function loadExistingTargetIds(
+  tx: Prisma.TransactionClient,
+  targets: readonly DerivedTargetRecord[],
+): Promise<Map<string, string>> {
+  const existing = await tx.scanResultTarget.findMany({
     where: {
-      shopId_scanJobId_resourceType_altPlane_writeTargetId_usageType_usageId: {
-        shopId: usage.shopId,
-        scanJobId: usage.scanJobId,
-        resourceType: usage.resourceType,
-        altPlane: usage.altPlane,
-        writeTargetId: usage.writeTargetId,
-        usageType: usage.usageType,
-        usageId: usage.usageId,
+      shopId: { in: uniqueValues(targets.map((row) => row.shopId)) },
+      scanJobId: { in: uniqueValues(targets.map((row) => row.scanJobId)) },
+      altPlane: { in: uniqueValues(targets.map((row) => row.altPlane)) },
+      writeTargetId: {
+        in: uniqueValues(targets.map((row) => row.writeTargetId)),
       },
+      locale: { in: uniqueValues(targets.map((row) => row.locale)) },
     },
-    create: {
-      shopId: usage.shopId,
-      scanJobId: usage.scanJobId,
-      resourceType: usage.resourceType,
-      altPlane: usage.altPlane,
-      writeTargetId: usage.writeTargetId,
-      locale: usage.locale,
-      usageType: usage.usageType,
-      usageId: usage.usageId,
-      title: usage.title,
-      handle: usage.handle,
-      positionIndex: usage.positionIndex,
-    },
-    update: {
-      locale: usage.locale,
-      title: usage.title,
-      handle: usage.handle,
-      positionIndex: usage.positionIndex,
+    select: {
+      id: true,
+      shopId: true,
+      scanJobId: true,
+      altPlane: true,
+      writeTargetId: true,
+      locale: true,
     },
   });
+
+  return new Map(existing.map((row) => [targetKeyOf(row), row.id]));
+}
+
+/** 读取本批 usage 已存在的行 id（粗筛 + 内存精确匹配，同 target） */
+async function loadExistingUsageIds(
+  tx: Prisma.TransactionClient,
+  usages: readonly DerivedUsageRecord[],
+): Promise<Map<string, string>> {
+  const existing = await tx.scanResultUsage.findMany({
+    where: {
+      shopId: { in: uniqueValues(usages.map((row) => row.shopId)) },
+      scanJobId: { in: uniqueValues(usages.map((row) => row.scanJobId)) },
+      resourceType: { in: uniqueValues(usages.map((row) => row.resourceType)) },
+      altPlane: { in: uniqueValues(usages.map((row) => row.altPlane)) },
+      writeTargetId: {
+        in: uniqueValues(usages.map((row) => row.writeTargetId)),
+      },
+      usageType: { in: uniqueValues(usages.map((row) => row.usageType)) },
+    },
+    select: {
+      id: true,
+      shopId: true,
+      scanJobId: true,
+      resourceType: true,
+      altPlane: true,
+      writeTargetId: true,
+      usageType: true,
+      usageId: true,
+    },
+  });
+
+  return new Map(existing.map((row) => [usageKeyOf(row), row.id]));
 }
