@@ -7,7 +7,7 @@
  * 2. cleanupAuditLog     — 清理 90 天前的审计日志
  * 3. cleanupStaging      — 清理 staging 表与 scan_result 表（每店保留最近 N 次 + 30 天兜底）
  * 4. cleanupFailedAttempt — 清理失败 attempt（7 天）
- * 5. cleanupWebhookEvent — 清理已处理的 webhook 事件（7 天）
+ * 5. cleanupWebhookEvent — 清理已终结的 webhook 事件（默认 2 天，含 COALESCED）
  */
 
 import type { PrismaClient } from "@prisma/client";

@@ -15,10 +15,12 @@
  * - 状态枚举与 Prisma schema 的 WebhookEventStatus 一致
  */
 import prisma from "../../../db/prisma.server";
+import type { WebhookEventStatus } from "@prisma/client";
 import * as debounce from "./debounce.service";
 import { enqueueDebounceDelayedJob } from "../../../queues/continuous-scan.queue";
 import { resolveDebounceTarget, toCanonicalTopic } from "./debounce-topic";
 import { extractResourceGid } from "../../webhook/resource-gid";
+import { EMPTY_WEBHOOK_PAYLOAD } from "../../webhook/webhook.types";
 import { createLogger } from "../../../utils/logger";
 
 const logger = createLogger({ module: "webhook-event" });
@@ -37,7 +39,7 @@ const DEBOUNCE_KEY_TTL_SEC = DEBOUNCE_WINDOW_SEC * 3;
 
 export type SkipReason = "PLAN" | "SCOPE" | "NO_IMAGE_CHANGE";
 
-const SKIP_STATUS_MAP: Record<SkipReason, string> = {
+const SKIP_STATUS_MAP: Record<SkipReason, WebhookEventStatus> = {
   PLAN: "SKIPPED_PLAN",
   SCOPE: "SKIPPED_SCOPE",
   NO_IMAGE_CHANGE: "SKIPPED_NO_IMAGE_CHANGE",
@@ -45,6 +47,9 @@ const SKIP_STATUS_MAP: Record<SkipReason, string> = {
 
 /**
  * 将 webhook_event 标记为 COALESCED，记录被合并到的最新事件 ID。
+ *
+ * 同时把 payload 置空：被合并的事件永远不会再被处理，原始报文无任何读取方，
+ * 保留只会让 TOAST 持续膨胀（生产实测单表 48MB，heap 仅 1.7MB）。
  */
 export async function markCoalesced(
   id: string,
@@ -55,6 +60,7 @@ export async function markCoalesced(
     data: {
       status: "COALESCED",
       coalescedIntoEventId,
+      payload: EMPTY_WEBHOOK_PAYLOAD,
     },
   });
   logger.debug({ id, coalescedIntoEventId }, "webhook-event.mark_coalesced");
@@ -87,6 +93,9 @@ export interface IncrementalScanResultSummary {
 /**
  * 将 webhook_event 标记为 PROCESSED，记录处理完成时间与可选成果摘要。
  *
+ * 同时把 payload 置空：本次 dispatch 已在内存中消费完原始报文，
+ * 之后只有幂等索引 / 前端列表 / resultSummary 会被读取，payload 无读取方。
+ *
  * @param id webhook_event ID
  * @param summary 成果摘要；不传则保留原值（历史调用方无需改动）
  */
@@ -99,6 +108,7 @@ export async function markProcessed(
     data: {
       status: "PROCESSED",
       processedAt: new Date(),
+      payload: EMPTY_WEBHOOK_PAYLOAD,
       ...(summary ? { resultSummary: summary } : {}),
     },
   });
@@ -107,6 +117,7 @@ export async function markProcessed(
 
 /**
  * 将 webhook_event 标记为跳过状态，理由为 PLAN / SCOPE / NO_IMAGE_CHANGE 之一。
+ * 跳过即终态，payload 同时置空（同 markProcessed 的理由）。
  */
 export async function markSkipped(
   id: string,
@@ -116,8 +127,9 @@ export async function markSkipped(
   await prisma.webhookEvent.update({
     where: { id },
     data: {
-      status: status as any,
+      status,
       processedAt: new Date(),
+      payload: EMPTY_WEBHOOK_PAYLOAD,
     },
   });
   logger.debug({ id, reason }, "webhook-event.mark_skipped");

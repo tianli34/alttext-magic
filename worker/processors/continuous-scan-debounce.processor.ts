@@ -21,6 +21,7 @@ import {
   enqueueCollectionScan,
 } from "../../server/queues/continuous-scan.queue";
 import { createLogger } from "../../server/utils/logger";
+import { EMPTY_WEBHOOK_PAYLOAD } from "../../server/modules/webhook/webhook.types";
 import type { ContinuousScanDebouncePayload } from "../../server/queues/continuous-scan.types";
 
 const logger = createLogger({ module: "continuous-scan-debounce-processor" });
@@ -65,7 +66,12 @@ async function resolvePendingEventId(
   if (stale.length > 0) {
     await prisma.webhookEvent.updateMany({
       where: { id: { in: stale.map((row) => row.id) } },
-      data: { status: "COALESCED", coalescedIntoEventId: head.id },
+      data: {
+        status: "COALESCED",
+        coalescedIntoEventId: head.id,
+        // 被合并事件不会再被处理，原始报文无人读取，置空以释放 TOAST
+        payload: EMPTY_WEBHOOK_PAYLOAD,
+      },
     });
   }
 

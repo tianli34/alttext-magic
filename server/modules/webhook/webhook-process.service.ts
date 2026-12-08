@@ -10,6 +10,7 @@ import {
   getWebhookTopicHandler,
   normalizeWebhookTopic,
 } from "./webhook-topic-registry";
+import { EMPTY_WEBHOOK_PAYLOAD } from "./webhook.types";
 
 const logger = createLogger({ module: "webhook-process" });
 
@@ -64,6 +65,8 @@ export async function processWebhookEvent(webhookEventId: string): Promise<void>
       data: {
         status: "PROCESSED",
         processedAt: new Date(),
+        // 派发已在内存中消费完 payload，终态后无人再读，置空以释放 TOAST
+        payload: EMPTY_WEBHOOK_PAYLOAD,
       },
     });
 

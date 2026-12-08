@@ -207,6 +207,17 @@ const envSchema = z.object({
     .max(365, "SCAN_RESULT_RETENTION_DAYS must be <= 365")
     .default(30),
 
+  // ── Webhook 事件留存（cleanupWebhookEvent）──────────────
+  // webhook_events 体积几乎全在 payload 的 TOAST（单条 PRODUCTS_UPDATE 平均 90KB）。
+  // 行承担幂等去重 / 前端「最近增量同步」/ 重试载体，故按天收敛而非即时删除：
+  // 前端反馈窗口是 24 小时，这里留 2 天余量用于排查。终态事件会把 payload 置空。
+  WEBHOOK_EVENT_RETENTION_DAYS: z.coerce
+    .number()
+    .int()
+    .min(1, "WEBHOOK_EVENT_RETENTION_DAYS must be >= 1")
+    .max(30, "WEBHOOK_EVENT_RETENTION_DAYS must be <= 30")
+    .default(2),
+
   // ── 存储水位告警 ────────────────────────────────────────
   // Railway 免费卷配额 500MB / 文件系统实际 434MB。worker 与 web 同容器，
   // 看不到 Postgres 的磁盘（df 读不到），只能用 pg_database_size + pg_ls_waldir 估算。
