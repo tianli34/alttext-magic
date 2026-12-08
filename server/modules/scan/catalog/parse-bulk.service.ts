@@ -247,7 +247,21 @@ export async function processParseBulk(
     return;
   }
 
-  if (attempt.status !== "READY_TO_PARSE") {
+  // 断点续跑：容器/worker 被 OOM(或平台 SIGKILL) 中断时，attempt 会停留在 PARSING。
+  // BullMQ 会把被中断的作业重投回来，但若按「非 READY_TO_PARSE 一律跳过」处理，
+  // attempt 就永远停在 PARSING、没有任何作业再驱动它，只能等 scan-timeout 在 10 分钟后
+  // 把整单判为失败（2026-12-08 19:14 生产 job cmxelq5ct000b16qg2wtquuhh 的实际链路：
+  // worker 三次 oom_kill → 11:14:50 两次重投 → 均 attempt-not-ready 直接 return → 超时）。
+  //
+  // 允许重入的依据：staging 写入全部为 `createMany({ skipDuplicates: true })`，
+  // 重复解析同一份 bulk 结果幂等；行数与图片数在解析结束后由 countStagingRows /
+  // countMediaImages 重新统计，不会重复累加。
+  //
+  // 仅在任务仍处于 RUNNING 时续跑：任务已被判失败（如超时收敛）后不得复活。
+  const resumableFromParsing =
+    attempt.status === "PARSING" && attempt.scanTask.status === "RUNNING";
+
+  if (attempt.status !== "READY_TO_PARSE" && !resumableFromParsing) {
     jobLogger.warn(
       {
         attemptId: scanTaskAttemptId,
@@ -257,6 +271,17 @@ export async function processParseBulk(
       "parse-bulk.attempt-not-ready",
     );
     return;
+  }
+
+  if (resumableFromParsing) {
+    jobLogger.warn(
+      {
+        scanTaskAttemptId,
+        resourceType: attempt.scanTask.resourceType,
+        attemptNo: attempt.attemptNo,
+      },
+      "parse-bulk.resume-after-interruption",
+    );
   }
 
   if (!attempt.bulkResultUrl) {

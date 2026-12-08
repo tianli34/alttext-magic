@@ -18,6 +18,7 @@
  * 4. 收到 SIGTERM/SIGINT 时停止重启调度，向所有存活子进程发送 SIGTERM，5s 后强制退出。
  */
 import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const log = (msg) => console.error(`[start] ${msg}`);
 
@@ -53,6 +54,11 @@ const CRASH_LIMIT = 8;
 
 /** @type {Set<import("node:child_process").ChildProcess>} */
 const children = new Set();
+/** 当前存活的 web / worker 子进程，供内存采样读取 RSS */
+/** @type {import("node:child_process").ChildProcess | null} */
+let webChild = null;
+/** @type {import("node:child_process").ChildProcess | null} */
+let workerChild = null;
 /** 已进入关闭流程：此后任何子进程退出都不再重启 */
 let shuttingDown = false;
 /** 连续重启次数，用于计算退避 */
@@ -140,6 +146,7 @@ function startWorker() {
   const startedAt = Date.now();
   const child = spawn(process.execPath, WORKER_ARGS, { stdio: "inherit", env: process.env });
   children.add(child);
+  workerChild = child;
   log(`worker started (pid=${child.pid}, restarts=${workerRestarts})`);
 
   child.on("exit", (code, signal) => {
@@ -188,6 +195,68 @@ function startWorker() {
   return child;
 }
 
-// ── 6. 启动 ──────────────────────────────────────────────────
-startCritical("web", WEB_ARGS);
+// ── 6. 内存水位采样 ──────────────────────────────────────────
+/**
+ * 周期性打印 cgroup 内存与两个子进程 RSS。
+ *
+ * 由来（2026-12-08 生产事故）：容器内存被 oom_kill 三次，日志里没有任何错误
+ * （SIGKILL 不会留下 JS 异常），事后只能靠 `/sys/fs/cgroup/memory.events` 反推，
+ * 无法回答「是谁在涨、涨多快」。免费计划 cgroup 上限 512MB，而 web 与 worker 各占
+ * 约 250MB —— 只有把曲线打出来，下次才能判断是基线过高还是某个作业尖峰。
+ */
+const MEMORY_SAMPLE_INTERVAL_MS = 30_000;
+/** 超过该比例打印 warn，便于在日志里快速定位尖峰时刻 */
+const MEMORY_WARN_RATIO = 0.8;
+
+/** 读取文件，失败返回 null（非 Linux 环境或文件不存在） */
+function readTextOrNull(path) {
+  try {
+    return readFileSync(path, "utf8").trim();
+  } catch {
+    return null;
+  }
+}
+
+/** 字节字符串转 MB，非法值返回 null */
+function toMb(raw) {
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  return Math.round(Number(raw) / (1024 * 1024));
+}
+
+/** 读取进程 RSS（MB），进程已退出返回 null */
+function rssMb(pid) {
+  if (!pid) return null;
+  const status = readTextOrNull(`/proc/${pid}/status`);
+  if (!status) return null;
+  const matched = /^VmRSS:\s+(\d+)\s+kB/m.exec(status);
+  return matched ? Math.round(Number(matched[1]) / 1024) : null;
+}
+
+function logMemory() {
+  const currentMb = toMb(readTextOrNull("/sys/fs/cgroup/memory.current"));
+  const maxMb = toMb(readTextOrNull("/sys/fs/cgroup/memory.max"));
+  if (currentMb === null) return; // 非 cgroup 环境不采样
+
+  const parts = [`cgroup=${currentMb}${maxMb ? `/${maxMb}` : ""}MB`];
+  const webRss = rssMb(webChild?.pid);
+  const workerRss = rssMb(workerChild?.pid);
+  if (webRss !== null) parts.push(`web=${webRss}MB`);
+  if (workerRss !== null) parts.push(`worker=${workerRss}MB`);
+
+  const ratio = maxMb ? currentMb / maxMb : null;
+  if (ratio !== null && ratio >= MEMORY_WARN_RATIO) {
+    log(`memory.high ${parts.join(" ")} (${Math.round(ratio * 100)}% of limit)`);
+    return;
+  }
+  log(`memory ${parts.join(" ")}`);
+}
+
+function startMemorySampler() {
+  const timer = setInterval(logMemory, MEMORY_SAMPLE_INTERVAL_MS);
+  timer.unref?.();
+}
+
+// ── 7. 启动 ──────────────────────────────────────────────────
+webChild = startCritical("web", WEB_ARGS);
 startWorker();
+startMemorySampler();
