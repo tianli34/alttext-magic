@@ -1,21 +1,48 @@
 /**
  * File: worker/jobs/cleanup/cleanupStaging.ts
- * Purpose: 清理 staging 表（stg_*）与 scan_result 表中超过 7 天的数据。
- *          - staging: 已完成/失败 attempt 关联的 stg_* 行
- *          - scan_result: 已完成 ScanJob 关联的 scan_result_usage + scan_result_target 行
- *          采用 LIMIT 1000 循环避免长事务。
+ * Purpose: 清理扫描的中间产物 —— staging 表（stg_*）与 scan_result_* 表。
+ *
+ * ### 留存上界（2026-12 磁盘写满事故后的结构性修复）
+ * 旧实现只有「7 天时间窗口」这一个条件，没有行数/次数上界：一家高频扫描的店铺
+ * 可以把 434MB 的卷堆满（实测 scan_result_* 58MB + stg_* 39MB）。现改为三条件交集：
+ *   已终结 AND publish_status='PUBLISHED' AND 不在同店铺最近 N 个终态 job 之内，
+ * 另加 30 天时间兜底（数据最小化）。N 由 `SCAN_RESULT_KEEP_JOBS` 配置，默认 3。
+ *
+ * ### 为什么必须带 publish_status='PUBLISHED'
+ * publish 是唯一消费 scan_result_* 的环节，且只按 scanJobId 读。发布失败（PENDING）的 job
+ * 若因超出最近 N 次被删，就永远无法重试发布。旧实现完全没有这个条件，是既存隐患。
+ *
+ * ### 执行策略（避免几万 job 时拖死数据库）
+ * 1. 先用一次窗口函数查询算出「待删 job id 列表」（计划阶段，全表只排序一次）；
+ * 2. 再按 `scan_job_id = ANY(...)` 把 id 分块，每块内按 LIMIT 1000 循环删，
+ *    避免长事务与大 WAL 峰值（卷只有 434MB，max_wal_size 已下调到 128MB）；
+ * 3. stg_* 经 attempt → task → job 关联到同一批 job，保证两份数据同步收敛。
+ *
+ * 注意：删 scan_result_* 不破外键 —— Shop.lastPublishedScanJobId / AltTarget.lastPublishedScanJobId
+ * 等指向的是 scan_job 行（scan_job 本身永不清理），不是 scan_result 行。
  */
 
 import type { PrismaClient } from "@prisma/client";
+import { env } from "../../../server/config/env.js";
 import { createLogger } from "../../../server/utils/logger.js";
+import {
+  STAGING_TABLES,
+  SCAN_RESULT_TABLES_DELETE_ORDER,
+  buildDeletableScanJobPlanSql,
+  buildPendingPublishBacklogSql,
+  buildScanResultDeletePredicate,
+  buildStagingDeletePredicate,
+  chunkIds,
+  resolveScanResultRetentionPolicy,
+} from "./scan-result-retention.js";
 
 const log = createLogger({ module: "cleanup-staging" });
 
-/** 每批删除行数上限 */
+/** 每条 DELETE 语句删除的行数上限（避免长事务 / WAL 峰值） */
 const BATCH_SIZE = 1000;
 
-/** 保留天数 */
-const RETENTION_DAYS = 7;
+/** 单条 DELETE 里携带的 job id 数量（控制 `= ANY(...)` 的扫描宽度） */
+const JOB_CHUNK_SIZE = 50;
 
 /** 单次子任务执行结果 */
 export interface CleanupResult {
@@ -25,6 +52,8 @@ export interface CleanupResult {
   deleted_rows: number;
   /** 执行耗时（毫秒） */
   duration_ms: number;
+  /** 本次判定为可删的 scan_job 数（计划阶段结果） */
+  deletable_jobs?: number;
 }
 
 /**
@@ -32,23 +61,25 @@ export interface CleanupResult {
  *
  * @param client   PrismaClient 实例
  * @param table    目标表名
- * @param whereSql WHERE 子句（不含 WHERE 关键字）
+ * @param whereSql WHERE 子句（不含 WHERE 关键字，参数用 $1 占位）
+ * @param params   位置参数（与 whereSql 中的 $n 对应）
  * @returns 该表累计删除行数
  */
 async function batchDelete(
   client: PrismaClient,
   table: string,
   whereSql: string,
+  params: readonly unknown[],
 ): Promise<number> {
   let totalDeleted = 0;
 
-  // eslint-disable-next-line no-constant-condition
   while (true) {
-    // 使用 Prisma.raw 执行动态 SQL（表名/条件无法参数化）
+    // 表名与条件无法参数化，只能拼字符串；参数值仍走位置参数绑定
     const result = await client.$executeRawUnsafe(
       `DELETE FROM ${table} WHERE id IN (
         SELECT id FROM ${table} WHERE ${whereSql} LIMIT ${BATCH_SIZE}
       )`,
+      ...params,
     );
     totalDeleted += result;
     if (result < BATCH_SIZE) break;
@@ -57,77 +88,128 @@ async function batchDelete(
   return totalDeleted;
 }
 
+/** 计划阶段查出的待删 job */
+interface DeletableJobRow {
+  id: string;
+  shop_id: string;
+  finished_at: Date;
+}
+
 /**
- * 清理 staging 表与 scan_result 表中超过 7 天的数据。
+ * 清理 staging 表与 scan_result_* 表中「超出每店最近 N 次」的历史扫描产物。
  *
- * ### Staging 清理策略
- * 对于每个 stg_* 表，删除关联到已终结（SUCCESS/FAILED）且 started_at > 7 天的 attempt 的行：
+ * ### 计划阶段（一次）
  * ```sql
- * DELETE FROM stg_product WHERE id IN (
- *   SELECT sp.id FROM stg_product sp
- *   JOIN scan_task_attempt sta ON sp.scan_task_attempt_id = sta.id
- *   WHERE sta.status IN ('SUCCESS','FAILED')
- *     AND sta.started_at < NOW() - interval '7 days'
- *   LIMIT 1000
+ * WITH terminal_jobs AS (
+ *   SELECT id, shop_id, publish_status, finished_at,
+ *          ROW_NUMBER() OVER (PARTITION BY shop_id ORDER BY finished_at DESC, id DESC) AS rn
+ *   FROM scan_job WHERE status IN (...) AND finished_at IS NOT NULL
  * )
+ * SELECT id, shop_id, finished_at FROM terminal_jobs
+ * WHERE rn > :keepJobs AND publish_status = 'PUBLISHED'
+ *   AND finished_at < NOW() - make_interval(days => :retentionDays)
  * ```
  *
- * ### scan_result 清理策略
- * 删除关联到已完成 ScanJob（finished_at IS NOT NULL 且 finished_at < 7 天前）的行：
- * - 先删 scan_result_usage（外键依赖）
- * - 再删 scan_result_target
+ * ### 执行阶段（分块 × 分批）
+ * 每块 job id 依次清理：stg_* → scan_result_usage → scan_result_target。
  *
  * @param client PrismaClient 实例
  * @returns 删除行数与耗时
  */
 export async function cleanupStaging(client: PrismaClient): Promise<CleanupResult> {
   const start = Date.now();
-  let totalDeleted = 0;
+  const policy = resolveScanResultRetentionPolicy({
+    keepJobs: env.SCAN_RESULT_KEEP_JOBS,
+    retentionDays: env.SCAN_RESULT_RETENTION_DAYS,
+  });
 
-  // ---- staging 表清理 ----
-  const stgTables = [
-    "stg_product",
-    "stg_media_image_product",
-    "stg_media_image_file",
-    "stg_collection",
-    "stg_article",
-  ];
+  // ---- 计划阶段：一次排名，得到待删 job id 列表 ----
+  const jobs = await client.$queryRawUnsafe<DeletableJobRow[]>(
+    buildDeletableScanJobPlanSql(),
+    policy.keepJobs,
+    policy.retentionDays,
+  );
 
-  const stgWhere = [
-    `scan_task_attempt_id IN (`,
-    `  SELECT sta.id FROM scan_task_attempt sta`,
-    `  WHERE sta.status IN ('SUCCESS','FAILED')`,
-    `    AND sta.started_at < NOW() - interval '${RETENTION_DAYS} days'`,
-    `)`,
-  ].join(" ");
+  const deletableJobs = jobs.length;
+  const affectedShops = new Set(jobs.map((job) => job.shop_id)).size;
 
-  for (const table of stgTables) {
-    const deleted = await batchDelete(client, table, stgWhere);
-    log.info({ table, deleted_rows: deleted }, "cleanup-staging.table.done");
-    totalDeleted += deleted;
+  log.info(
+    {
+      keep_jobs: policy.keepJobs,
+      retention_days: policy.retentionDays,
+      deletable_jobs: deletableJobs,
+      affected_shops: affectedShops,
+      summary: `将清理 ${deletableJobs} 个 job 的扫描结果（每店保留最近 ${policy.keepJobs} 次，且 finished_at 早于 ${policy.retentionDays} 天）`,
+    },
+    "cleanup-staging.plan.computed",
+  );
+
+  // ---- 观测：统计「永不清理」的未发布积压（不参与删除，仅告警）----
+  // 这类 job 超出最近 N 次且已过时间窗，但 publish_status 不是 PUBLISHED，
+  // 按三条件交集其 scan_result / stg_* 会永久驻留，需人工判断是否补发布或人工清理。
+  const backlogRows = await client.$queryRawUnsafe<Array<{ jobs: number; shops: number }>>(
+    buildPendingPublishBacklogSql(),
+    policy.keepJobs,
+    policy.retentionDays,
+  );
+  const backlog = backlogRows[0];
+  if (backlog && backlog.jobs > 0) {
+    log.warn(
+      {
+        jobs: backlog.jobs,
+        shops: backlog.shops,
+        keep_jobs: policy.keepJobs,
+        retention_days: policy.retentionDays,
+      },
+      "cleanup-staging.pending-backlog",
+    );
   }
 
-  // ---- scan_result 表清理 ----
-  // 先删 scan_result_usage（被 scan_result_target 外键引用）
-  const scanResultWhere = [
-    `scan_job_id IN (`,
-    `  SELECT sj.id FROM scan_job sj`,
-    `  WHERE sj.status IN ('SUCCESS','PARTIAL_SUCCESS','FAILED')`,
-    `    AND sj.finished_at IS NOT NULL`,
-    `    AND sj.finished_at < NOW() - interval '${RETENTION_DAYS} days'`,
-    `)`,
-  ].join(" ");
+  if (deletableJobs === 0) {
+    const duration_ms = Date.now() - start;
+    log.info({ deleted_rows: 0, duration_ms }, "cleanup-staging.done");
+    return { task: "cleanupStaging", deleted_rows: 0, duration_ms, deletable_jobs: 0 };
+  }
 
-  const usageDeleted = await batchDelete(client, "scan_result_usage", scanResultWhere);
-  log.info({ table: "scan_result_usage", deleted_rows: usageDeleted }, "cleanup-staging.table.done");
-  totalDeleted += usageDeleted;
+  // ---- 执行阶段：按 job id 分块删除 ----
+  let totalDeleted = 0;
+  const chunks = chunkIds(
+    jobs.map((job) => job.id),
+    JOB_CHUNK_SIZE,
+  );
 
-  // 再删 scan_result_target
-  const targetDeleted = await batchDelete(client, "scan_result_target", scanResultWhere);
-  log.info({ table: "scan_result_target", deleted_rows: targetDeleted }, "cleanup-staging.table.done");
-  totalDeleted += targetDeleted;
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
+    const params = [JSON.stringify(chunk)];
+
+    // staging 表：经 attempt → task → job 关联
+    for (const table of STAGING_TABLES) {
+      const deleted = await batchDelete(client, table, buildStagingDeletePredicate(), params);
+      if (deleted > 0) {
+        log.info({ table, deleted_rows: deleted, chunk: index + 1 }, "cleanup-staging.table.done");
+      }
+      totalDeleted += deleted;
+    }
+
+    // scan_result：先 usage（外键依赖 target）再 target
+    for (const table of SCAN_RESULT_TABLES_DELETE_ORDER) {
+      const deleted = await batchDelete(client, table, buildScanResultDeletePredicate(), params);
+      if (deleted > 0) {
+        log.info({ table, deleted_rows: deleted, chunk: index + 1 }, "cleanup-staging.table.done");
+      }
+      totalDeleted += deleted;
+    }
+  }
 
   const duration_ms = Date.now() - start;
-  log.info({ deleted_rows: totalDeleted, duration_ms }, "cleanup-staging.done");
-  return { task: "cleanupStaging", deleted_rows: totalDeleted, duration_ms };
+  log.info(
+    {
+      deleted_rows: totalDeleted,
+      deletable_jobs: deletableJobs,
+      chunks: chunks.length,
+      duration_ms,
+    },
+    "cleanup-staging.done",
+  );
+  return { task: "cleanupStaging", deleted_rows: totalDeleted, duration_ms, deletable_jobs: deletableJobs };
 }

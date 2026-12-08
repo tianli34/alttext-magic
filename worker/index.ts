@@ -83,6 +83,10 @@ import { registerBillingSyncScheduler } from "./schedulers/billing-sync.schedule
 import { registerCleanupScheduler } from "./schedulers/cleanup.scheduler.js";
 import { registerLockReaperScheduler } from "./schedulers/lock-timeout.scheduler.js";
 import {
+  runStorageWatermarkSampleOnce,
+  STORAGE_WATERMARK_SAMPLE_INTERVAL_MS,
+} from "./schedulers/storage-watermark.scheduler.js";
+import {
   DEFAULT_BULK_ATTEMPT_REAPER_INTERVAL_MS,
   runBulkAttemptReaperOnce,
 } from "./schedulers/bulk-attempt-reaper.scheduler.js";
@@ -166,6 +170,25 @@ const discoveryProgressInterval = setInterval(() => {
 }, DEFAULT_DISCOVERY_PROGRESS_INTERVAL_MS);
 
 discoveryProgressInterval.unref();
+
+// ---- 存储水位采样：启动即采一次，之后每 10 分钟一次 ----
+// 水位快照写 Redis（ops:storage:watermark），web 侧 /api/scan/start 读它做 95% 熔断。
+void runStorageWatermarkSampleOnce();
+
+let storageWatermarkRunning = false;
+
+const storageWatermarkInterval = setInterval(() => {
+  if (storageWatermarkRunning) {
+    return;
+  }
+
+  storageWatermarkRunning = true;
+  void runStorageWatermarkSampleOnce().finally(() => {
+    storageWatermarkRunning = false;
+  });
+}, STORAGE_WATERMARK_SAMPLE_INTERVAL_MS);
+
+storageWatermarkInterval.unref();
 
 const webhookWorker = new Worker<WebhookQueueJobData>(
   WEBHOOK_QUEUE_NAME,

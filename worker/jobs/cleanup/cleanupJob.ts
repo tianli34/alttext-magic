@@ -5,7 +5,7 @@
  * ### 子任务列表
  * 1. cleanupAltDraft     — 清理过期 AltDraft
  * 2. cleanupAuditLog     — 清理 90 天前的审计日志
- * 3. cleanupStaging      — 清理 staging 表与 scan_result 表（7 天）
+ * 3. cleanupStaging      — 清理 staging 表与 scan_result 表（每店保留最近 N 次 + 30 天兜底）
  * 4. cleanupFailedAttempt — 清理失败 attempt（7 天）
  * 5. cleanupWebhookEvent — 清理已处理的 webhook 事件（7 天）
  */

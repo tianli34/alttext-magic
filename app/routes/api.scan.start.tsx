@@ -33,9 +33,9 @@ import { createLogger } from "../../server/utils/logger";
 import {
   scopeFlagStateSchema,
   listEnabledScopeFlags,
-  type ScopeFlagState,
 } from "../lib/scope-utils";
 import { enqueueScanStart } from "../../server/queues/scan-start.queue";
+import { checkScanAdmission } from "../../server/modules/storage/watermark.service";
 
 const logger = createLogger({ module: "api.scan.start" });
 
@@ -101,6 +101,31 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   // 6. 将 ScopeFlag 转换为 ScanResourceType
   const enabledResourceTypes = scopeFlagsToResourceTypes(enabledFlags);
+
+  // 6.5 存储水位熔断：库+WAL 达到卷预算 95% 时拒绝启动新扫描。
+  //     背景：434MB 卷曾被扫描中间产物堆满，写满后扫描与合集全部失败。
+  //     水位快照由 worker 每 10 分钟采样写入 Redis；估算失败一律放行（fail-open）。
+  const admission = await checkScanAdmission();
+  if (admission.blocked) {
+    logger.error(
+      {
+        shopId: shop.id,
+        percent: admission.watermark?.percent,
+        totalMb: admission.watermark
+          ? Math.round(admission.watermark.totalBytes / (1024 * 1024))
+          : undefined,
+      },
+      "Scan blocked by storage watermark circuit breaker",
+    );
+    return Response.json(
+      {
+        error:
+          "Storage capacity is critically low. New scans are temporarily disabled to protect existing data. Please try again later.",
+        code: "STORAGE_CAPACITY_BLOCKED",
+      },
+      { status: 503 },
+    );
+  }
 
   // 7. 检查 WRITEBACK 锁是否存在（互斥）
   const writebackActive = await isWritebackLocked(shop.id);

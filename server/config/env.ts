@@ -187,6 +187,36 @@ const envSchema = z.object({
   // Node.js 运行时时区，影响 Date 序列化与 pino 日志时间戳。服务端应使用 UTC。
   TZ: z.string().default("UTC"),
 
+  // ── 扫描结果留存（cleanupStaging）───────────────────────
+  // 生产 Postgres 曾因「只有时间窗口、没有次数上界」被高频扫描堆满 434MB 卷。
+  // 每店铺保留最近 N 次终态扫描的 scan_result_* / stg_*，其余在 N 之外才可删。
+  // N=2 可用；N=1 不建议（失去「上一次」对照，排查无参照）。
+  SCAN_RESULT_KEEP_JOBS: z.coerce
+    .number()
+    .int()
+    .min(1, "SCAN_RESULT_KEEP_JOBS must be >= 1")
+    .max(50, "SCAN_RESULT_KEEP_JOBS must be <= 50")
+    .default(3),
+
+  // 时间兜底：finished_at 早于 N 天才允许删。理由是数据最小化，不是省空间。
+  // 设为 0 表示不设时窗（仅用于验证/紧急回收，生产保持默认 30）。
+  SCAN_RESULT_RETENTION_DAYS: z.coerce
+    .number()
+    .int()
+    .min(0, "SCAN_RESULT_RETENTION_DAYS must be >= 0")
+    .max(365, "SCAN_RESULT_RETENTION_DAYS must be <= 365")
+    .default(30),
+
+  // ── 存储水位告警 ────────────────────────────────────────
+  // Railway 免费卷配额 500MB / 文件系统实际 434MB。worker 与 web 同容器，
+  // 看不到 Postgres 的磁盘（df 读不到），只能用 pg_database_size + pg_ls_waldir 估算。
+  /** 估算用水位的分母（MB）。434 = 当前卷实际可用容量 */
+  DB_VOLUME_BUDGET_MB: z.coerce.number().positive().default(434),
+  /** 达到该百分比打 error 日志（85% ≈ 库+WAL 370MB） */
+  DB_WATERMARK_WARN_PCT: z.coerce.number().int().min(1).max(99).default(85),
+  /** 达到该百分比熔断新增大批量扫描（95% ≈ 412MB） */
+  DB_WATERMARK_BLOCK_PCT: z.coerce.number().int().min(2).max(100).default(95),
+
   // ── Generation Worker ───────────────────────────────────
   GENERATE_ALT_CONCURRENCY: z.coerce
     .number()
@@ -221,6 +251,16 @@ const envSchema = z.object({
   SUPPORT_EMAIL: z.string().email().optional(),
   DOCS_URL: z.string().url().optional(),
 }).superRefine((value, ctx) => {
+  // 水位阈值必须严格递增，否则熔断永远不触发（或直接全熔断）
+  if (value.DB_WATERMARK_WARN_PCT >= value.DB_WATERMARK_BLOCK_PCT) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["DB_WATERMARK_BLOCK_PCT"],
+      message:
+        "DB_WATERMARK_BLOCK_PCT must be greater than DB_WATERMARK_WARN_PCT",
+    });
+  }
+
   // 托管定价下没有 Billing API 的等价创建接口：
   // 真实计费适配器完全依赖 Partner API 查询订阅，缺配置会静默退化为「永远 FREE」，
   // 因此在启动阶段直接拒绝，而不是等到线上计费出错。
