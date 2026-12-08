@@ -621,7 +621,6 @@ model StgMediaImageProduct {
 
   // ---------- Indexes ----------
   @@unique([shopId, scanTaskAttemptId, mediaImageId, parentProductId])
-  @@index([shopId])
   @@index([scanTaskAttemptId])
   @@index([shopId, mediaImageId])
   @@index([shopId, parentProductId])
@@ -649,7 +648,6 @@ model StgMediaImageFile {
 
   // ---------- Indexes ----------
   @@unique([shopId, scanTaskAttemptId, mediaImageId])
-  @@index([shopId])
   @@index([scanTaskAttemptId])
   @@index([shopId, mediaImageId])
   @@map("stg_media_image_file")
@@ -761,10 +759,8 @@ model ScanResultTarget {
 
   // ---------- Indexes ----------
   @@unique([shopId, scanJobId, altPlane, writeTargetId, locale])
-  @@index([shopId])
   @@index([scanJobId])
   @@index([shopId, scanJobId, resourceType])
-  @@index([shopId, scanJobId, altPlane, writeTargetId, locale])
   @@index([shopId, altPlane, locale])
   @@map("scan_result_target")
 }
@@ -797,10 +793,8 @@ model ScanResultUsage {
 
   // ---------- Indexes ----------
   @@unique([shopId, scanJobId, resourceType, altPlane, writeTargetId, usageType, usageId])
-  @@index([shopId])
   @@index([scanJobId])
   @@index([shopId, usageType])
-  @@index([shopId, scanJobId, resourceType])
   @@index([shopId, scanJobId, altPlane, writeTargetId, locale])
   @@index([shopId, scanJobId, resourceType, altPlane, writeTargetId, locale])
   @@map("scan_result_usage")
