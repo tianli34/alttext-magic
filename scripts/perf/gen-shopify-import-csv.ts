@@ -15,6 +15,8 @@
  * 用法:
  *   npx tsx scripts/perf/gen-shopify-import-csv.ts --products 1 --images-per-product 5 --out fixtures/import/perf-pilot.csv
  *   npx tsx scripts/perf/gen-shopify-import-csv.ts --products 20 --images-per-product 250 --out fixtures/import/perf-5k.csv
+ *   npx tsx scripts/perf/gen-shopify-import-csv.ts --products 1 --images-per-product 200 \
+ *     --handle-prefix perfvfy --sku-prefix PERFVFY --out fixtures/import/perf-verify-p1-i200.csv
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -28,6 +30,8 @@ interface CliOptions {
   out: string;
   handlePrefix: string;
   imageHost: string;
+  /** 变体 SKU 前缀。分批导入时需区分, 避免与既有商品重复(Shopify 不校验唯一, 但重复会干扰库存/对账) */
+  skuPrefix: string;
 }
 
 const HEADER = [
@@ -104,6 +108,7 @@ function parseArgs(argv: string[]): CliOptions {
     out: resolve(map.get("out") ?? "fixtures/import/perf-import.csv"),
     handlePrefix: map.get("handle-prefix") ?? "perf-import",
     imageHost: map.get("image-host") ?? "placehold.co",
+    skuPrefix: map.get("sku-prefix") ?? "PERF",
   };
 }
 
@@ -138,7 +143,7 @@ function generate(options: CliOptions): { csv: string; imageCount: number; rowCo
 
   for (let p = 0; p < options.products; p++) {
     const handle = `${options.handlePrefix}-${String(p + 1).padStart(4, "0")}`;
-    const sku = `PERF-${String(p + 1).padStart(4, "0")}`;
+    const sku = `${options.skuPrefix}-${String(p + 1).padStart(4, "0")}`;
 
     for (let i = 0; i < options.imagesPerProduct; i++) {
       const imageSrc = buildImageUrl(options.imageHost, globalIndex, handle, i + 1);
