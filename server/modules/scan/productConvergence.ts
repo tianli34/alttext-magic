@@ -1,6 +1,26 @@
 /**
  * File: server/modules/scan/productConvergence.ts
  * Purpose: 提供针对单个 Product 及其 MediaImages 的 Target/Usage/Candidate/Projection 收敛更新纯函数
+ *
+ * 写入粒度：整批写，不逐图/逐 target 串行。
+ *
+ * 背景（生产日志实证）：
+ *   逐图串行版本（altTarget.upsert + imageUsage.upsert 各一次 / 图，candidate.upsert +
+ *   投影 upsert/delete 各一次 / target）在真实多图商品上会被事务超时打穿：
+ *   193 张图的商品即使把事务超时抬到 60s，仍出现 timeTaken=60155/60210/60187 的 P2028，
+ *   全部停在 candidateGroupProjection.upsert。单图约 310ms、约 4 次往返 ⇒ 单商品约 600 次往返。
+ *   抬超时只能救中小商品，唯一解是把往返次数与图片数解耦。
+ *
+ * 现实现的往返次数（与图片数、target 数无关，约 20 次）：
+ *   scanJobId 寻回 ≤2 + 元数据补全 ≤1
+ *   + altTarget 批量 upsert 4（查已有 / 建缺失 / 回读 / 统一 UPDATE）
+ *   + imageUsage 3（查已有 / 建缺失 / 统一 UPDATE）
+ *   + sweep 1 + presentStatus 重算 1+≤2 + 读 impactedTargets 1
+ *   + candidate/投影重建 9（见 candidateProjectionBatch.ts）
+ *
+ * 语义与逐图串行版本逐字段对齐：唯一键相同的 upsert、只在缺省时回填的 meta、
+ * 陈旧 usage 的 NOT_FOUND 标记、present_status 的"任一 PRESENT 即 PRESENT"判定、
+ * candidate 状态推导与草稿作废、投影的 upsert/delete 分支。
  */
 
 import {
@@ -9,15 +29,11 @@ import {
   PresentStatus,
   Prisma
 } from "@prisma/client";
-import {
-  computeNextCandidateState,
-  deactivateMarkIfAltFilled,
-  rebuildTargetProjections,
-  shouldDiscardWrittenDraft
-} from "./catalog/publish.service";
-import { createLogger } from "../../utils/logger";
+import type { ImpactedTargetSummary } from "./catalog/publish.service";
+import { upsertAltTargetsBatch } from "./altTargetBatch";
+import { recomputeCandidatesAndProjectionsBatch } from "./candidateProjectionBatch";
 
-const logger = createLogger({ module: "product-convergence" });
+const DEFAULT_LOCALE = "default";
 
 export interface ConvergeMediaImage {
   id: string; // mediaImageId (媒体图片标识)，对应 Shopify 的 gid://shopify/MediaImage/xxxx，也是 alt_target.writeTargetId
@@ -104,101 +120,49 @@ export async function convergeProduct(
     }
   }
 
-  // 3. Upsert FILE_ALT Target (更新/插入文件 Alt 目标实体)
-  const altTargetIdByWriteTargetId = new Map<string, string>();
+  // 3. 图片去重（同一张图在同一商品里只应出现一次；对重复载荷做防御，
+  //    否则 createMany 会命中唯一键冲突 —— skipDuplicates 兜住，但计数会虚高）
+  const imageById = new Map<string, ConvergeMediaImage>();
   for (const image of input.mediaImages) {
-    const target = await tx.altTarget.upsert({
-      where: {
-        shopId_altPlane_writeTargetId_locale: {
-          shopId: input.shopId,
-          altPlane: AltPlane.FILE_ALT,
-          writeTargetId: image.id,
-          locale: "default"
-        }
-      },
-      create: {
-        shopId: input.shopId,
+    imageById.set(image.id, image);
+  }
+  const images = Array.from(imageById.values());
+
+  // 4. Upsert FILE_ALT Target（整批：查已有 → 建缺失 → 回读 → 统一 UPDATE）
+  //    preserveDisplayWhenNull=true 保留原「非空才回填」语义：商品标题可改，
+  //    但绝不能用 null 覆盖已有值（历史行可能由仅含文件的扫描建入）。
+  const altTargetIdByWriteTargetId = new Map<string, string>();
+  if (images.length > 0) {
+    const targetIds = await upsertAltTargetsBatch(tx, {
+      shopId: input.shopId,
+      scanJobId,
+      now,
+      preserveDisplayWhenNull: true,
+      rows: images.map((image) => ({
         altPlane: AltPlane.FILE_ALT,
         writeTargetId: image.id,
-        locale: "default",
-        displayTitle: title, // 首创时选用当前产品标题作为 displayTitle
+        locale: DEFAULT_LOCALE,
+        displayTitle: title,
         displayHandle: handle,
         previewUrl: image.url,
         currentAltText: image.alt,
         currentAltEmpty: image.alt === null || image.alt === "",
-        lastPublishedScanJobId: scanJobId,
-        lastSeenAt: now,
         presentStatus: PresentStatus.PRESENT
-      },
-      update: {
-        previewUrl: image.url,
-        currentAltText: image.alt,
-        currentAltEmpty: image.alt === null || image.alt === "",
-        lastPublishedScanJobId: scanJobId,
-        lastSeenAt: now,
-        presentStatus: PresentStatus.PRESENT,
-        // 仅在本次拿到非空元数据时回填：商品标题可改，但绝不能用 null 覆盖已有值
-        // （历史行可能由仅含文件的扫描建入，title/handle 为 null）
-        ...(title !== null ? { displayTitle: title } : {}),
-        ...(handle !== null ? { displayHandle: handle } : {})
-      },
-      select: {
-        id: true
+      }))
+    });
+
+    images.forEach((image, position) => {
+      const altTargetId = targetIds[position];
+      if (altTargetId) {
+        altTargetIdByWriteTargetId.set(image.id, altTargetId);
       }
     });
-    altTargetIdByWriteTargetId.set(image.id, target.id);
-    result.publishedTargetCount += 1;
+    result.publishedTargetCount = altTargetIdByWriteTargetId.size;
   }
 
-  // 4. Upsert Image Usage for PRODUCT (更新/插入产品类型图片引用关系)
-  let index = 0;
-  for (const image of input.mediaImages) {
-    const altTargetId = altTargetIdByWriteTargetId.get(image.id);
-    if (!altTargetId) {
-      continue;
-    }
-
-    const positionIndex = image.positionIndex !== undefined ? image.positionIndex : index;
-    index++;
-
-    await tx.imageUsage.upsert({
-      where: {
-        shopId_altTargetId_usageType_usageId: {
-          shopId: input.shopId,
-          altTargetId,
-          usageType: ImageUsageType.PRODUCT,
-          usageId: input.productId
-        }
-      },
-      create: {
-        shopId: input.shopId,
-        altTargetId,
-        usageType: ImageUsageType.PRODUCT,
-        usageId: input.productId,
-        title,
-        handle,
-        positionIndex,
-        lastPublishedScanJobId: scanJobId,
-        lastSeenAt: now,
-        lastSeenScanJobId: scanJobId,
-        presentStatus: PresentStatus.PRESENT
-      },
-      update: {
-        positionIndex,
-        lastPublishedScanJobId: scanJobId,
-        lastSeenAt: now,
-        lastSeenScanJobId: scanJobId,
-        presentStatus: PresentStatus.PRESENT,
-        // 同上：非空才回填，避免把 image_usage 里已有的标题/句柄刷成 null
-        ...(title !== null ? { title } : {}),
-        ...(handle !== null ? { handle } : {})
-      }
-    });
-    result.publishedUsageCount += 1;
-  }
-
-  // 5. Sweep (陈旧引用关系清理)
-  // 找出当前产品在数据库中已有但不再包含在最新 mediaImages 列表里的 usages
+  // 5. Image Usage for PRODUCT：先读本商品已有引用（同时供 sweep 使用），再批量建/改
+  //    原先这三步分散在「逐条 upsert」之后，等价性不受影响：
+  //    本轮新建的 usage 的 altTargetId 必然在 currentAltTargetIds 内，永远不会被 sweep。
   const existingUsages = await tx.imageUsage.findMany({
     where: {
       shopId: input.shopId,
@@ -211,23 +175,73 @@ export async function convergeProduct(
     }
   });
 
+  const usageIdByAltTargetId = new Map<string, string>(
+    existingUsages.map((usage) => [usage.altTargetId, usage.id])
+  );
+
+  // positionIndex 缺省时按出现次序补号（与原实现一致：只有成功解析到 target 的图片才占号）
+  const desiredUsages: Array<{ altTargetId: string; positionIndex: number }> = [];
+  let fallbackPositionIndex = 0;
+  for (const image of images) {
+    const altTargetId = altTargetIdByWriteTargetId.get(image.id);
+    if (!altTargetId) {
+      continue;
+    }
+    const positionIndex =
+      image.positionIndex !== undefined ? image.positionIndex : fallbackPositionIndex;
+    fallbackPositionIndex += 1;
+    desiredUsages.push({ altTargetId, positionIndex });
+  }
+
+  const usagesToCreate = desiredUsages
+    .filter((usage) => !usageIdByAltTargetId.has(usage.altTargetId))
+    .map((usage) => ({
+      shopId: input.shopId,
+      altTargetId: usage.altTargetId,
+      usageType: ImageUsageType.PRODUCT,
+      usageId: input.productId,
+      title,
+      handle,
+      positionIndex: usage.positionIndex,
+      lastPublishedScanJobId: scanJobId,
+      lastSeenAt: now,
+      lastSeenScanJobId: scanJobId,
+      presentStatus: PresentStatus.PRESENT
+    }));
+
+  if (usagesToCreate.length > 0) {
+    await tx.imageUsage.createMany({ data: usagesToCreate, skipDuplicates: true });
+  }
+
+  const usageUpdates = desiredUsages
+    .map((usage) => ({
+      id: usageIdByAltTargetId.get(usage.altTargetId),
+      positionIndex: usage.positionIndex
+    }))
+    .filter((usage): usage is { id: string; positionIndex: number } => typeof usage.id === "string");
+
+  await updateProductUsageRows(tx, usageUpdates, { title, handle }, scanJobId, now);
+  result.publishedUsageCount = desiredUsages.length;
+
+  // 6. Sweep (陈旧引用关系清理)
+  // 找出当前产品在数据库中已有但不再包含在最新 mediaImages 列表里的 usages
   const currentAltTargetIds = new Set(Array.from(altTargetIdByWriteTargetId.values()));
   const usagesToSweep = existingUsages.filter(
-    (u) => !currentAltTargetIds.has(u.altTargetId)
+    (usage) => !currentAltTargetIds.has(usage.altTargetId)
   );
 
   const sweptTargetIds = new Set<string>();
   if (usagesToSweep.length > 0) {
     await tx.imageUsage.updateMany({
       where: {
-        id: { in: usagesToSweep.map((u) => u.id) }
+        id: { in: usagesToSweep.map((usage) => usage.id) }
       },
       data: {
         presentStatus: PresentStatus.NOT_FOUND,
         lastPublishedScanJobId: scanJobId
       }
     });
-    usagesToSweep.forEach((u) => sweptTargetIds.add(u.altTargetId));
+    usagesToSweep.forEach((usage) => sweptTargetIds.add(usage.altTargetId));
   }
 
   const impactedTargetIds = new Set<string>([
@@ -241,7 +255,7 @@ export async function convergeProduct(
 
   const impactedTargetIdList = Array.from(impactedTargetIds);
 
-  // 6. 重算每个相关 Target 的 present_status (当前存在状态)
+  // 7. 重算每个相关 Target 的 present_status (当前存在状态)
   //    原先逐个 altTarget.update, 每个目标多一次串行往返; 该值只有 PRESENT / NOT_FOUND 两态,
   //    按状态分组后各发一次 updateMany 即可, 往返次数与目标数无关。
   const allUsages = await tx.imageUsage.findMany({
@@ -294,8 +308,8 @@ export async function convergeProduct(
     });
   }
 
-  // 7. 重算 / upsert alt_candidate (重算并更新插入备选 Alt)
-  const impactedTargets = await tx.altTarget.findMany({
+  // 8. 读取被触及目标的完整摘要（含装饰标记与现有 candidate）
+  const impactedTargets = (await tx.altTarget.findMany({
     where: {
       id: { in: impactedTargetIdList }
     },
@@ -325,112 +339,54 @@ export async function convergeProduct(
         }
       }
     }
+  })) as ImpactedTargetSummary[];
+
+  // 9. candidate 重算 + 草稿作废 + 分组投影重建：整批固定次数往返
+  //    与 publish 阶段 impacted_targets 段共用同一批量实现（原为逐 target upsert）。
+  const batchResult = await recomputeCandidatesAndProjectionsBatch(tx, {
+    shopId: input.shopId,
+    scanJobId,
+    now,
+    targets: impactedTargets
   });
-
-  const candidateByTargetId = new Map<string, string>();
-  for (const target of impactedTargets) {
-    // 若 alt 已非空而装饰标记仍激活,先同事务内自动取消标记,恢复互斥不变式
-    await deactivateMarkIfAltFilled(tx, {
-      shopId: input.shopId,
-      target,
-      now,
-    });
-
-    const nextCandidate = computeNextCandidateState({
-      target,
-      now
-    });
-    const candidate = await tx.altCandidate.upsert({
-      where: {
-        altTargetId: target.id
-      },
-      create: {
-        shopId: input.shopId,
-        altTargetId: target.id,
-        status: nextCandidate.status,
-        missingReason: nextCandidate.missingReason,
-        riskFlags: [],
-        firstSeenAt: now,
-        lastSeenAt: now,
-        lastSeenScanJobId: scanJobId
-      },
-      update: {
-        status: nextCandidate.status,
-        missingReason: nextCandidate.missingReason,
-        lastSeenAt: now,
-        lastSeenScanJobId: scanJobId
-      },
-      select: {
-        id: true
-      }
-    });
-    candidateByTargetId.set(target.id, candidate.id);
-    result.candidateCount += 1;
-
-    // 商家清空了线上 Alt（草稿已写回过）：作废该草稿，让候选稳定停在 INITIAL。
-    // 不删草稿的话，下一次收敛会因 hasActiveDraft 再次推导为 GENERATED。
-    if (shouldDiscardWrittenDraft(target)) {
-      const discarded = await tx.altDraft.deleteMany({
-        where: {
-          shopId: input.shopId,
-          altCandidateId: candidate.id
-        }
-      });
-      logger.info(
-        {
-          shopId: input.shopId,
-          altTargetId: target.id,
-          altCandidateId: candidate.id,
-          discarded: discarded.count
-        },
-        "convergence.written-alt-cleared"
-      );
-    }
-  }
-
-  // 8. 重建 candidate_group_projection (重建候选人组投影)
-  const presentUsages = await tx.imageUsage.findMany({
-    where: {
-      altTargetId: { in: impactedTargetIdList },
-      presentStatus: PresentStatus.PRESENT
-    },
-    select: {
-      altTargetId: true,
-      usageType: true,
-      usageId: true,
-      title: true,
-      handle: true,
-      positionIndex: true
-    },
-    orderBy: [
-      { usageType: "asc" },
-      { positionIndex: "asc" },
-      { usageId: "asc" }
-    ]
-  });
-
-  const usagesByTargetId = new Map<string, typeof presentUsages>();
-  for (const usage of presentUsages) {
-    const list = usagesByTargetId.get(usage.altTargetId) || [];
-    list.push(usage);
-    usagesByTargetId.set(usage.altTargetId, list);
-  }
-
-  for (const target of impactedTargets) {
-    const altCandidateId = candidateByTargetId.get(target.id);
-    if (!altCandidateId) {
-      continue;
-    }
-
-    const count = await rebuildTargetProjections(tx, {
-      shopId: input.shopId,
-      scanJobId,
-      target,
-      altCandidateId,
-      presentUsages: usagesByTargetId.get(target.id) ?? []
-    });
-    result.projectionCount += count;
-  }
+  result.candidateCount = batchResult.candidateCount;
+  result.projectionCount = batchResult.projectionCount;
 
   return result;
+}
+
+/**
+ * 批量更新已存在 image_usage 的易变字段（原逐条 upsert 的 update 分支）。
+ *
+ * title / handle 用 COALESCE(新值, 原值) 保留「非空才回填」语义：
+ * 直接把 null 写下去会把 usage 上已有的商品标题/句柄抹掉。
+ */
+async function updateProductUsageRows(
+  tx: Prisma.TransactionClient,
+  rows: Array<{ id: string; positionIndex: number }>,
+  meta: { title: string | null; handle: string | null },
+  scanJobId: string,
+  now: Date
+): Promise<void> {
+  if (rows.length === 0) {
+    return;
+  }
+
+  const values = rows.map(
+    (row) => Prisma.sql`(${row.id}::text, ${row.positionIndex}::integer)`
+  );
+
+  await tx.$executeRaw`
+    UPDATE "image_usage" AS u
+    SET "position_index" = v.position_index,
+        "title" = COALESCE(${meta.title}::text, u."title"),
+        "handle" = COALESCE(${meta.handle}::text, u."handle"),
+        "present_status" = 'PRESENT'::"PresentStatus",
+        "last_published_scan_job_id" = ${scanJobId}::text,
+        "last_seen_at" = ${now}::timestamptz,
+        "last_seen_scan_job_id" = ${scanJobId}::text,
+        "updated_at" = ${now}::timestamptz
+    FROM (VALUES ${Prisma.join(values)}) AS v(id, position_index)
+    WHERE u."id" = v.id
+  `;
 }

@@ -33,6 +33,16 @@ export interface UpsertAltTargetsBatchInput {
   scanJobId: string;
   now: Date;
   rows: AltTargetUpsertRow[];
+  /**
+   * 更新已有行时是否"只在本次提供了非空元数据时回填" display_title / display_handle
+   * （SQL 侧写作 COALESCE(新值, 原值)）。
+   *
+   * - 增量收敛（convergeProduct）必须开启：商品 title/handle 在某些 webhook 载荷下缺省，
+   *   直接写 null 会把候选列表里的商品图刷成「未命名资源」（原逐条 upsert 的
+   *   `...(title !== null ? {displayTitle: title} : {})` 语义）。
+   * - publish 路径保持默认(false)：标题来自扫描结果本身，以扫描结果为准。
+   */
+  preserveDisplayWhenNull?: boolean;
 }
 
 /** 批量 upsert alt_target，返回与 rows 同序的 id 列表 */
@@ -113,10 +123,17 @@ export async function upsertAltTargetsBatch(
         Prisma.sql`(${entry.id}::text, ${entry.row.displayTitle}::text, ${entry.row.displayHandle}::text, ${entry.row.previewUrl}::text, ${entry.row.currentAltText}::text, ${entry.row.currentAltEmpty}::boolean, ${entry.row.presentStatus}::text)`,
     );
 
+    const setDisplayTitle = input.preserveDisplayWhenNull
+      ? Prisma.sql`"display_title" = COALESCE(v.display_title, t."display_title")`
+      : Prisma.sql`"display_title" = v.display_title`;
+    const setDisplayHandle = input.preserveDisplayWhenNull
+      ? Prisma.sql`"display_handle" = COALESCE(v.display_handle, t."display_handle")`
+      : Prisma.sql`"display_handle" = v.display_handle`;
+
     await tx.$executeRaw`
       UPDATE "alt_target" AS t
-      SET "display_title" = v.display_title,
-          "display_handle" = v.display_handle,
+      SET ${setDisplayTitle},
+          ${setDisplayHandle},
           "preview_url" = v.preview_url,
           "current_alt_text" = v.current_alt_text,
           "current_alt_empty" = v.current_alt_empty,

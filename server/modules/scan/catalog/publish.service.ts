@@ -85,6 +85,9 @@ class PublishPhaseTimer {
  * 抛 "expired transaction" 整块回滚 —— 该超时与块大小无关, 与"块内往返次数"有关。
  * 现改为按往返次数估算切块: 400 次往返在本地库约 3s, 即使库延迟劣化 5 倍仍在 30s 内;
  * 若仍超时, runBatchesWithTimeoutSplit 会自动二分重试。
+ *
+ * 注: 2026-12-08 起 convergeProduct 已改为批量写, 单商品往返固定约 24 次(与图片数无关),
+ * 但"按往返数切块"的口径继续用于缺席商品 sweep 这类逐商品调用路径。
  */
 const PUBLISH_QUERY_BUDGET = 400;
 
@@ -99,14 +102,18 @@ const PUBLISH_QUERY_BUDGET = 400;
 const PUBLISH_PRODUCT_MEDIA_BATCH_SIZE = 300;
 
 /**
- * 单商品收敛的往返次数估算(与 productConvergence.convergeProduct 的语句一一对应):
- * 每张图 = altTarget.upsert + imageUsage.upsert + altCandidate.upsert
- *        + 分组投影 upsert + 分组投影 delete = 5 次;
- * 固定开销取 11(偏保守): 元数据补全查询 + 2 次 imageUsage 查询 + 最多 2 次
- * altTarget 状态批量更新 + altTarget 批量读取 + 事务本身的 BEGIN/COMMIT 等。
+ * 单商品收敛的往返次数估算。
+ *
+ * 2026-12-08 批量写重构后，`convergeProduct` 的往返次数与商品携带的图片数解耦，固定约 24 次：
+ * altTarget 批量 upsert 4（查已有/建缺失/回读/统一 UPDATE）+ imageUsage 3 + sweep 1
+ * + presentStatus 重算 3 + 读 target 摘要 1 + candidate/投影重建 9 + 元数据与 scanJobId 寻回 ≤3。
+ *
+ * 实测（`scripts/verify-converge-product-equivalence.ts`，本地库同一夹具）：
+ *   193 张图 984 次 → 23 次；50 张图 526 次 → 22 次。
+ * 重构前该值是 `mediaCount × 5 + 11`，因此缺席商品 sweep 只能按"假设 5 张图"估权重。
  */
-function estimateProductConvergeRoundTrips(mediaCount: number): number {
-  return mediaCount * 5 + 11;
+function estimateProductConvergeRoundTrips(): number {
+  return 24;
 }
 
 /**
@@ -437,13 +444,13 @@ export async function publishScanResult(
       ),
     ];
 
-    // 缺席商品的图片数未知, 按"每个商品 5 张图"估算权重(典型店铺的图片数中位数);
-    // 估算偏低时由 onSplit 的二分重试兜底。
+    // 缺席商品的数量与图片数无关：批量写重构后单商品收敛固定约 24 次往返，
+    // 按往返预算切块即可，无需再假设"每个商品 5 张图"。
     await runBatchesWithTimeoutSplit(
       chunkByWeight(
         absentProductIds,
         PUBLISH_QUERY_BUDGET,
-        () => estimateProductConvergeRoundTrips(5),
+        () => estimateProductConvergeRoundTrips(),
       ),
       async (productBatch) => {
         const partial = await withLongTransaction(async (tx) => {
