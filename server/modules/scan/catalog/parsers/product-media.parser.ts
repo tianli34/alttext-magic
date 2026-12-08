@@ -19,8 +19,14 @@
  * 处理策略:
  * - Product 行 → 缓存到 ParentIdCache，同时产出 { kind: 'product' } flush 条目
  * - MediaImage 行 → 通过 __parentId 查找父 Product，产出 { kind: 'media' } flush 条目
+ * - MediaImage 行但 image 为 null → 跳过（无图即无预览、无法生成/写回，见下方说明）
  * - 其他行（Video 等）→ 跳过
  * - position_index 优先使用 Shopify 返回的 position 字段，否则按同一 Product 下出现顺序递增（0-based）
+ *
+ * 无图行为什么要跳过（与 files.parser 同一口径）：
+ *   本应用的处理对象是图片，image 为 null 的 MediaImage 没有 previewUrl，既不能生成
+ *   alt 也不能写回，若仍落 staging 会被计入「已扫图片数」的分子/分母，
+ *   最终在候选列表里表现为一张没有缩略图的条目。因此源头上不产出该行。
  */
 import type { RowContext } from "./ndjson-stream-parser";
 import { ParentIdCache } from "./ndjson-stream-parser";
@@ -30,6 +36,9 @@ import type {
   StgMediaImageProductRow,
 } from "./staging.types";
 import { isObject, parseShopifyImage } from "./staging.types";
+import { createLogger } from "../../../../utils/logger";
+
+const logger = createLogger({ module: "product-media-parser" });
 
 /* ------------------------------------------------------------------ */
 /*  行类型判断                                                          */
@@ -122,6 +131,15 @@ export function createProductMediaRowHandler() {
         `MediaImage line ${ctx.lineNo}`,
       );
 
+      // image 为 null/缺失 → 无预览图，跳过该行（不计入 staging、不产生 target）
+      if (!image) {
+        logger.warn(
+          { lineNo: ctx.lineNo, mediaImageId, parentProductId },
+          "product-media-parser.row-skipped-missing-image",
+        );
+        return undefined;
+      }
+
       // position_index 优先使用 Shopify 返回的 position 字段（Int 类型）
       // 若无则按同一 product 下出现顺序自动递增（0-based）
       const shopifyPosition = obj.position;
@@ -130,12 +148,11 @@ export function createProductMediaRowHandler() {
           ? shopifyPosition
           : nextAutoPosition(parentProductId);
 
-      // image 为 null 时仍产出记录（标记缺失的图片数据）
       const mediaRow: StgMediaImageProductRow = {
         mediaImageId,
         parentProductId,
-        alt: image?.altText ?? null,
-        url: image?.url ?? "",
+        alt: image.altText,
+        url: image.url,
         positionIndex,
       };
 

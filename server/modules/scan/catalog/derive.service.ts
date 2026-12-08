@@ -7,6 +7,8 @@
  * - `FILE_ALT` 需要在 `PRODUCT_MEDIA` / `FILES` 间共享 target，但 usage 需分别保留
  * - 按唯一键批量 upsert 保证重复执行稳定（每块 3 次往返，与行数无关，见 persistDerivedResults）
  * - 若同一 `FILE_ALT` 出现字段冲突，记录告警并按“非空优先、当前写入胜出”合并
+ * - 无图片的项一律不产出 target / usage：解析器已跳过无图行，此处再做一层兜底，
+ *   覆盖「改动前就已写入 staging 的无图行」（例如运行中重试的旧 attempt）
  */
 import { Prisma } from "@prisma/client";
 import type {
@@ -492,7 +494,12 @@ export function deriveProductMediaResults(input: {
   );
   const groupedMedia = new Map<string, ProductMediaStagingRow[]>();
 
+  // 无图（url 为空）的媒体行不产出任何结果：没有预览图就无法生成/写回，
+  // 留到候选列表里只会是一个没有缩略图的条目。
   for (const row of input.mediaRows) {
+    if (!hasImageUrl(row.url)) {
+      continue;
+    }
     const group = groupedMedia.get(row.mediaImageId);
     if (group) {
       group.push(row);
@@ -570,6 +577,11 @@ export function deriveFileResults(input: {
   const warnings: DeriveWarning[] = [];
 
   for (const row of input.rows) {
+    // 无图（url 为空）的文件行不产出 target，理由同上
+    if (!hasImageUrl(row.url)) {
+      continue;
+    }
+
     const existing = existingByWriteTargetId.get(row.mediaImageId) ?? null;
     const canonicalResourceType = existing?.resourceType ?? "FILES";
     const merged = mergeFileTargetDraft({
@@ -617,21 +629,24 @@ export function deriveCollectionResults(input: {
 }): DeriveComputationResult {
   return {
     targets: dedupeTargets(
-      input.rows.map((row) =>
-        toTargetRecord(
-          input.shopId,
-          input.scanJobId,
-          "COLLECTION_IMAGE",
-          "COLLECTION_IMAGE_ALT",
-          {
-            writeTargetId: row.collectionId,
-            previewUrl: row.imageUrl,
-            currentAltText: row.imageAltText,
-            displayTitle: row.title,
-            displayHandle: row.handle,
-          },
+      input.rows
+        // 无图的集合不产生目标（与 ARTICLE_IMAGE 同口径）
+        .filter((row) => hasImageUrl(row.imageUrl))
+        .map((row) =>
+          toTargetRecord(
+            input.shopId,
+            input.scanJobId,
+            "COLLECTION_IMAGE",
+            "COLLECTION_IMAGE_ALT",
+            {
+              writeTargetId: row.collectionId,
+              previewUrl: row.imageUrl,
+              currentAltText: row.imageAltText,
+              displayTitle: row.title,
+              displayHandle: row.handle,
+            },
+          ),
         ),
-      ),
     ),
     usages: [],
     warnings: [],
@@ -646,7 +661,7 @@ export function deriveArticleResults(input: {
   return {
     targets: dedupeTargets(
       input.rows
-        .filter((row) => row.imageUrl !== null)
+        .filter((row) => hasImageUrl(row.imageUrl))
         .map((row) =>
           toTargetRecord(
             input.shopId,
@@ -869,6 +884,16 @@ function normalizeOptionalText(value: string | null | undefined): string | null 
   }
 
   return value.length > 0 ? value : null;
+}
+
+/**
+ * 判断一项是否带图片地址。
+ *
+ * 应用的处理对象是图片：没有 url 就没有预览、无法生成也无法写回，
+ * 这类项不应产出 target / usage / 候选投影。
+ */
+function hasImageUrl(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.length > 0;
 }
 
 function pickPreferIncomingNonEmpty(
