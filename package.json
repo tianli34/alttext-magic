@@ -35,6 +35,7 @@
     "testpublish": "tsx tests/publish-scan.test.ts",
     "clear:alt": "tsx scripts/clear-media-alt.ts",
     "verify:ring": "tsx scripts/verify-ring-geometry.ts",
+    "verify:scan-switch": "tsx scripts/verify-scan-job-switch.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

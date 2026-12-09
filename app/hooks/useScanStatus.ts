@@ -9,6 +9,11 @@ import {
   extractResponseError,
   parseJsonResponse,
 } from "../lib/http-error";
+import {
+  snapshotForJob,
+  tagSnapshot,
+  type JobScopedSnapshot,
+} from "../lib/job-scoped-snapshot";
 
 /** 扫描任务状态（对应 ScanStatusTask） */
 export interface ScanTaskStatus {
@@ -87,7 +92,14 @@ interface UseScanStatusReturn {
  * @param scanJobId 扫描任务 ID，null 时不请求
  */
 export function useScanStatus(scanJobId: string | null): UseScanStatusReturn {
-  const [data, setData] = useState<ScanStatusData | null>(null);
+  /**
+   * 状态快照带上它所属的 scanJobId（取自响应体里的 scanJob.scanJobId）。
+   *
+   * 只按「请求的是谁」存数据是不够的：切换任务后，新请求返回前 state 里还是上一次
+   * 任务的状态（phase=done + 扫描数），直接当兜底会让调用方把上次结果当本轮进度。
+   * 记下归属后由 snapshotForJob 在 render 阶段同步判定，不必等 effect 清空。
+   */
+  const [snapshot, setSnapshot] = useState<JobScopedSnapshot<ScanStatusData> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -98,7 +110,7 @@ export function useScanStatus(scanJobId: string | null): UseScanStatusReturn {
 
   useEffect(() => {
     if (!scanJobId) {
-      setData(null);
+      setSnapshot(null);
       return;
     }
 
@@ -122,7 +134,9 @@ export function useScanStatus(scanJobId: string | null): UseScanStatusReturn {
 
         const result = await parseJsonResponse<ScanStatusData>(response);
         if (!cancelled) {
-          setData(result);
+          // 归属以响应体自报的 scanJobId 为准：万一服务端回的是别的任务（如兜底到
+          // 最近一次任务），也不会被当成本次请求的结果使用
+          setSnapshot(tagSnapshot(result.scanJob.scanJobId, result));
         }
       } catch {
         if (!cancelled) {
@@ -142,5 +156,10 @@ export function useScanStatus(scanJobId: string | null): UseScanStatusReturn {
     };
   }, [scanJobId, refreshKey]);
 
-  return { data, loading, error, refresh };
+  return {
+    data: snapshotForJob(snapshot, scanJobId),
+    loading,
+    error,
+    refresh,
+  };
 }
