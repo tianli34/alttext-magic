@@ -203,6 +203,10 @@ export async function processDeriveScanTask(
     // 立即删除本次 attempt 的 staging。否则单店一天内连续扫描会把 434MB 卷写满
     // （2026-12-09 事故：71k 行 staging ≈ 70MB 常驻 → derive 落库报 53100）。
     // 清理失败不改变 derive 语义，仅告警，由每日 cleanup 兜底。
+    // purge 期间没有其它进度写入，先补一次心跳，避免大体量 attempt 的删除耗时
+    // 落进「10 分钟无 updatedAt 更新即判超时」的盲区（见 RUNNING_SCAN_STALE_TIMEOUT_MS）。
+    await touchScanProgress(scanJobId, "正在清理扫描中间数据…");
+
     try {
       await deriveFlowDependencies.purgeAttemptStaging(scanTaskAttemptId);
     } catch (cleanupError: unknown) {
@@ -378,12 +382,14 @@ export async function executePublishScan(
       "publish-scan.done",
     );
 
-    // 发布完成后立即触发一次留存清理：把该店超出「最近 N 次」的 scan_result_* 删掉。
+    // 发布完成后立即触发一次「仅留存清理」：把该店超出「最近 N 次」的 scan_result_* 删掉。
     // 只靠每日 02:00 UTC 的 cleanup 在单日高频扫描下会失效
     // （2026-12-09 事故：一天内 10 次扫描累积 130MB 明细 + 70MB staging，撑满 434MB 卷）。
+    // 用 retention 模式而非 full：过期草稿 / 审计日志 / 失败 attempt / webhook 事件
+    // 都是按天维护性质的，没必要跟着每次扫描放大十几倍。
     // 入队失败不影响发布结果，由每日 cleanup 兜底。
     try {
-      await enqueueCleanup({ source: "post-publish" });
+      await enqueueCleanup({ source: "post-publish", mode: "retention" });
     } catch (cleanupError: unknown) {
       logger.warn(
         { err: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) },

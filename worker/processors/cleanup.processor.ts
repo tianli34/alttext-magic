@@ -12,5 +12,5 @@ import { runCleanupJob } from "../jobs/cleanup/cleanupJob.js";
  * @param data BullMQ Job 的 data 部分
  */
 export async function processCleanupJob(data: CleanupJobData): Promise<void> {
-  await runCleanupJob(undefined, data.source);
+  await runCleanupJob(undefined, data.source, data.mode ?? "full");
 }
