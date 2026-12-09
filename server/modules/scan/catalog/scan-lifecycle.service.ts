@@ -23,6 +23,8 @@ import {
   type FinalizeScanJobResult,
 } from "./scan-task.service";
 import { deriveAndPersistScanResults } from "./derive.service";
+import { purgeAttemptStaging } from "./staging.service";
+import { enqueueCleanup } from "../../../queues/cleanup.queue";
 import {
   publishScanResult,
   type PublishExecutionResult,
@@ -64,6 +66,7 @@ interface DeriveFlowDependencies {
   markScanTaskSucceeded: typeof markScanTaskSucceeded;
   markScanTaskFailed: typeof markScanTaskFailed;
   reconcileScanJobLifecycle: typeof reconcileScanJobLifecycle;
+  purgeAttemptStaging: typeof purgeAttemptStaging;
   getTaskSuccessfulAttemptId(scanTaskId: string): Promise<string | null>;
   getAttemptTotalImages(scanTaskAttemptId: string): Promise<number>;
   getScanTaskResourceType(scanTaskId: string): Promise<string | null>;
@@ -74,6 +77,7 @@ const defaultDeriveFlowDependencies: DeriveFlowDependencies = {
   markScanTaskSucceeded,
   markScanTaskFailed,
   reconcileScanJobLifecycle,
+  purgeAttemptStaging,
   async getTaskSuccessfulAttemptId(scanTaskId) {
     const task = await prisma.scanTask.findUnique({
       where: { id: scanTaskId },
@@ -194,6 +198,22 @@ export async function processDeriveScanTask(
       scanTaskAttemptId,
       finishedAt,
     });
+
+    // staging 在 derive 落库成功后已无任何读取方（publish 只读 scan_result_*），
+    // 立即删除本次 attempt 的 staging。否则单店一天内连续扫描会把 434MB 卷写满
+    // （2026-12-09 事故：71k 行 staging ≈ 70MB 常驻 → derive 落库报 53100）。
+    // 清理失败不改变 derive 语义，仅告警，由每日 cleanup 兜底。
+    try {
+      await deriveFlowDependencies.purgeAttemptStaging(scanTaskAttemptId);
+    } catch (cleanupError: unknown) {
+      jobLogger.warn(
+        {
+          scanTaskAttemptId,
+          err: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        },
+        "derive-scan.staging-purge.failed",
+      );
+    }
 
     // 递增 Redis 进度：任务数 + 已处理图片数
     const attemptTotalImages =
@@ -357,6 +377,19 @@ export async function executePublishScan(
       },
       "publish-scan.done",
     );
+
+    // 发布完成后立即触发一次留存清理：把该店超出「最近 N 次」的 scan_result_* 删掉。
+    // 只靠每日 02:00 UTC 的 cleanup 在单日高频扫描下会失效
+    // （2026-12-09 事故：一天内 10 次扫描累积 130MB 明细 + 70MB staging，撑满 434MB 卷）。
+    // 入队失败不影响发布结果，由每日 cleanup 兜底。
+    try {
+      await enqueueCleanup({ source: "post-publish" });
+    } catch (cleanupError: unknown) {
+      logger.warn(
+        { err: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) },
+        "publish-scan.cleanup-enqueue.failed",
+      );
+    }
 
     return result;
   } catch (error) {
