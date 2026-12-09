@@ -85,6 +85,7 @@ export const zhCN = {
   /* 扫描中且尚无实时统计：刻度环占位，不显示上一次的数据 */
   "pie.scan.placeholderTitle": "扫描中…",
   "pie.scan.placeholderHint": "四类分组待生成",
+  "pie.scan.placeholderSideHint": "首批统计到达后自动更新",
 
   /* ---------------- Dashboard：额度摘要 ---------------- */
   "quota.current": "当前额度：",
