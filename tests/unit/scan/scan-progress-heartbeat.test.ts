@@ -246,21 +246,21 @@ describe("derive 落库心跳与批量写入", () => {
     expect(reports.at(-1)).toEqual({ done: 250, total: 250 });
   });
 
-  it("250 行落在单块内：只查一次已有、只建一次（每块 2 次往返，而非 500 次）", async () => {
-    await deriveWithTargets(250);
+  it("小批量落在单块内：只查一次已有、只建一次（每块 2 次往返，而非逐行 180 次）", async () => {
+    await deriveWithTargets(180);
 
     expect(targetFindMany).toHaveBeenCalledTimes(1);
     expect(targetCreateMany).toHaveBeenCalledTimes(1);
     expect(targetCreateMany.mock.calls[0]?.[0]).toMatchObject({
       skipDuplicates: true,
     });
-    expect(targetWrites.created).toBe(250);
+    expect(targetWrites.created).toBe(180);
     // 无已存在行时不需要 UPDATE
     expect(executeRaw).not.toHaveBeenCalled();
   });
 
-  it("超过单块上限时按 500 行切块", async () => {
-    await deriveWithTargets(1200);
+  it("超过单块上限时按 200 行切块", async () => {
+    await deriveWithTargets(450);
 
     expect(targetFindMany).toHaveBeenCalledTimes(3);
     expect(targetCreateMany).toHaveBeenCalledTimes(3);
@@ -268,7 +268,7 @@ describe("derive 落库心跳与批量写入", () => {
       targetCreateMany.mock.calls.map(
         (call) => (call[0] as { data: unknown[] }).data.length,
       ),
-    ).toEqual([500, 500, 200]);
+    ).toEqual([200, 200, 50]);
   });
 
   it("已存在的 target 走批量 UPDATE 而不是重复建", async () => {

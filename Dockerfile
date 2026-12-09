@@ -10,8 +10,9 @@
 #   - 同一镜像内含两套入口：
 #       web    → dist-worker/server/web-server.js（默认 CMD）
 #       worker → dist-worker/worker/bootstrap.js
-#                 （部署平台覆盖为 `node --import tsx ./dist-worker/worker/bootstrap.js`，
-#                   因 tsc 产物保留了无扩展名的相对导入，需 tsx 的 ESM 解析兜底）
+#                 （由 scripts/start.mjs 以 `--import scripts/esm-resolve-hook.mjs` 拉起：
+#                   tsc 产物保留了无扩展名的相对导入，需要一个 ESM 解析兜底。
+#                   2026-12-09 由 tsx 换成该同步解析钩子，省掉 tsx/esbuild 约 23MB 常驻内存）
 #   - server/web-server.ts 以 `../build/server/index.js` 载入 RR 构建产物，
 #     故编译产物需落在 dist-worker/build 下。
 # ============================================================================
@@ -72,6 +73,8 @@ COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/prisma.config.ts ./prisma.config.ts
 COPY scripts/start.mjs ./scripts/start.mjs
+# worker 的 ESM 解析钩子：start.mjs 以 --import 传入，缺它 worker 会 ERR_MODULE_NOT_FOUND
+COPY scripts/esm-resolve-hook.mjs ./scripts/esm-resolve-hook.mjs
 
 EXPOSE 3000
 

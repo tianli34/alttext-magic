@@ -20,7 +20,7 @@ import type {
 } from "@prisma/client";
 import prisma from "../../../db/prisma.server";
 import { createLogger } from "../../../utils/logger";
-import { sampleHeap } from "../../../utils/heap-sample";
+import { isHeapProbeEnabled, sampleHeap } from "../../../utils/heap-sample";
 import { chunkArray, withLongTransaction } from "../../../utils/chunked-transaction";
 import {
   buildResultTargetUpdateQuery,
@@ -43,6 +43,9 @@ function logDeriveHeap(
   phase: "start" | "staging-loaded" | "persisted",
   extra: Record<string, unknown>,
 ): void {
+  if (!isHeapProbeEnabled()) {
+    return;
+  }
   logger.info({ phase, ...sampleHeap(), ...extra }, "derive.heap-sample");
 }
 
@@ -78,6 +81,15 @@ interface PersistHeapProbe {
 function createPersistHeapProbe(
   context: Record<string, unknown>,
 ): PersistHeapProbe {
+  // 关闭诊断时返回空探针：连采样都不做，省掉每块一次的内存快照
+  if (!isHeapProbeEnabled()) {
+    return {
+      log() {
+        /* 诊断未开启，不采样 */
+      },
+    };
+  }
+
   let prevHeapUsedMb: number | null = null;
 
   return {
@@ -99,15 +111,20 @@ function createPersistHeapProbe(
 /**
  * 派生结果落库的分块大小。
  *
- * 每块固定 3 次往返（查已有 1 + createMany 1 + 批量 UPDATE 1），与块内行数无关；
- * 500 行/块时 5503 个目标约 12 块、36 次往返，线上库(单次往返约 70ms)量级为数秒。
+ * 每块固定 3 次往返（查已有 1 + createMany 1 + 批量 UPDATE 1），与块内行数无关。
+ *
+ * 取值 200（2026-12-09，原 500）：
+ * - 动机是**内存**，不是耗时。生产实测 `after-create` 单块瞬时分配约 +7MB（500 行），
+ *   14000 行量级下这一叠加速度叠加在 persist 阶段峰值上；200 行按行数外推约 +2.8MB。
+ * - 代价是往返次数：7257 目标 + 7119 usage 由 30 个事务 / 90 次往返变成 73 个 / 219 次，
+ *   按线上单次往返约 70ms 估算多花约 9 秒。derive 全流程实测 13.5 分钟（bulk 解析占绝对
+ *   多数），这段增量的相对成本可忽略；且块更小意味着 P2028 事务过期时的重做面更小。
+ * - 单条 SQL 体积：11 列 × 200 行 ≈ 2200 个绑定参数，远低于 65535 上限。
  *
  * 历史: 原实现逐行 `upsert`（每行 2 次往返），生产 5503 张图的 derive 耗时 13.5 分钟
  * （约 1.1 万次串行往返），并因此触发 scan-timeout 的 10 分钟无进度判定被误杀。
- * 参数 500 兼顾「单条 SQL 体积」（11 列 × 500 行 ≈ 5500 个绑定参数，远低于 65535 上限）
- * 与「单块失败回滚的影响面」。
  */
-const DERIVE_PERSIST_CHUNK_SIZE = 500;
+const DERIVE_PERSIST_CHUNK_SIZE = 200;
 const FILE_ALT_RESOURCE_TYPES = ["PRODUCT_MEDIA", "FILES"] as const;
 type FileAltResourceType = (typeof FILE_ALT_RESOURCE_TYPES)[number];
 

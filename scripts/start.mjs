@@ -71,11 +71,19 @@ const WEB_ARGS = [
   ...(WEB_MAX_OLD_SPACE_MB ? [`--max-old-space-size=${WEB_MAX_OLD_SPACE_MB}`] : []),
   "dist-worker/server/web-server.js",
 ];
-/** worker：BullMQ 消费者 + 调度器，非关键进程（tsc 产物保留无扩展名相对导入，需 tsx 兜底） */
+/**
+ * worker：BullMQ 消费者 + 调度器，非关键进程。
+ *
+ * tsc 产物保留了无扩展名的相对导入，Node ESM 无法解析，因此需要解析兜底。
+ * 兜底方式由 tsx 换成本仓库的 `scripts/esm-resolve-hook.mjs`（2026-12-09）：
+ * - tsx 含 esbuild，在 worker 进程里常驻约 23MB 堆外内存（本机实测 75MB vs 裸 node 52MB），
+ *   这部分直接计入 cgroup 的 488MB 预算；钩子用同线程 `module.registerHooks`，实测增量 0MB。
+ * - 钩子必须以 file:// URL 传入：Windows 下 `--import C:\...` 会被当成 scheme 为 `c:` 的 URL。
+ */
 const WORKER_ARGS = [
   `--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB}`,
   "--import",
-  "tsx",
+  new URL("./esm-resolve-hook.mjs", import.meta.url).href,
   "dist-worker/worker/bootstrap.js",
 ];
 

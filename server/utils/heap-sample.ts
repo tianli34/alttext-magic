@@ -32,6 +32,21 @@ function toMb(bytes: number): number {
   return Math.round((bytes / BYTES_PER_MB) * 10) / 10;
 }
 
+/**
+ * 是否开启堆采样诊断日志。
+ *
+ * 默认**关闭**：探针是定位工具，不是常驻监控。开启状态下一轮扫描要打 20~60 行
+ * JSON 日志（chunk 200 后单资源 5 点/块 × 73 块量级），且 `process.memoryUsage()`
+ * 在每次采样时都会触发一次全量内存遍历 —— 让诊断本身成为固定开销没有意义。
+ *
+ * 用法：定位内存问题时 `HEAP_PROBE=1` 启动（Railway 侧改变量后重启生效），
+ * 采完即可删掉。关闭时各调用点连 `sampleHeap()` 都不调用。
+ */
+export function isHeapProbeEnabled(): boolean {
+  const raw = process.env.HEAP_PROBE?.trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes";
+}
+
 /** 采集一次内存快照（同步、微秒级，可安全放在业务主链路） */
 export function sampleHeap(): HeapSample {
   const usage = process.memoryUsage();

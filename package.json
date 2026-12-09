@@ -9,7 +9,7 @@
     "build": "react-router build",
     "build:worker": "tsc --project tsconfig.worker.json",
     "start": "node ./dist-worker/server/web-server.js",
-    "start:worker": "node --import tsx ./dist-worker/worker/bootstrap.js",
+    "start:worker": "node --import ./scripts/esm-resolve-hook.mjs ./dist-worker/worker/bootstrap.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
