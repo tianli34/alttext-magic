@@ -16,6 +16,7 @@ import {
 } from "@prisma/client";
 import prisma from "../../../db/prisma.server";
 import { createLogger } from "../../../utils/logger";
+import { sampleHeap } from "../../../utils/heap-sample";
 import {
   chunkArray,
   chunkByWeight,
@@ -66,6 +67,11 @@ class PublishPhaseTimer {
       items,
     });
     this.lastMarkAt = current;
+
+    // 阶段边界的堆占用必须「当场」打印：worker 被 cgroup OOM(SIGKILL) 或
+    // V8 `Reached heap limit` 打掉时不会走到收尾的 publish.phase-timings，
+    // 只有崩溃前最后一条 heap-sample 能说明峰值落在哪个阶段。
+    logger.info({ phase: name, items, ...sampleHeap() }, "publish.heap-sample");
   }
 
   get totalMs(): number {
@@ -201,6 +207,12 @@ export async function publishScanResult(
   input: PublishScanResultInput,
 ): Promise<PublishExecutionResult> {
   const phaseTimer = new PublishPhaseTimer();
+
+  // 进入 publish 前的基线：与后续各阶段边界对比，即可看出全量读结果本身占了多少堆
+  logger.info(
+    { phase: "start", scanJobId: input.scanJobId, ...sampleHeap() },
+    "publish.heap-sample",
+  );
 
   const scanJob = await prisma.scanJob.findUnique({
     where: { id: input.scanJobId },

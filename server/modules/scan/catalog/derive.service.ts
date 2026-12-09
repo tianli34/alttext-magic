@@ -20,6 +20,7 @@ import type {
 } from "@prisma/client";
 import prisma from "../../../db/prisma.server";
 import { createLogger } from "../../../utils/logger";
+import { sampleHeap } from "../../../utils/heap-sample";
 import { chunkArray, withLongTransaction } from "../../../utils/chunked-transaction";
 import {
   buildResultTargetUpdateQuery,
@@ -29,6 +30,21 @@ import {
 const logger = createLogger({ module: "derive-service" });
 
 const DEFAULT_LOCALE = "default";
+
+/**
+ * derive 阶段堆占用采样日志。
+ *
+ * 用途：定位 worker 堆峰值是否落在 derive。derive 的三段各有独立内存特征——
+ * `start` 是进入前的基线，`staging-loaded` 是「五个 staging 表全量 findMany +
+ * 全量 targets/usages 数组构造完成」的瞬时占用，`persisted` 是落库结束后的残留。
+ * 若 worker 因 `Reached heap limit` 崩溃，最后一条日志落在哪一段就说明峰值在哪一段。
+ */
+function logDeriveHeap(
+  phase: "start" | "staging-loaded" | "persisted",
+  extra: Record<string, unknown>,
+): void {
+  logger.info({ phase, ...sampleHeap(), ...extra }, "derive.heap-sample");
+}
 
 /**
  * 派生结果落库的分块大小。
@@ -387,6 +403,12 @@ export async function deriveAndPersistScanResults(
   const shopId = attempt.shopId;
   const scanJobId = attempt.scanTask.scanJobId;
 
+  logDeriveHeap("start", {
+    scanTaskAttemptId: input.scanTaskAttemptId,
+    scanJobId,
+    resourceType,
+  });
+
   let result: DeriveComputationResult;
 
   switch (resourceType) {
@@ -458,10 +480,25 @@ export async function deriveAndPersistScanResults(
     }
   }
 
+  logDeriveHeap("staging-loaded", {
+    scanTaskAttemptId: input.scanTaskAttemptId,
+    resourceType,
+    targetCount: result.targets.length,
+    usageCount: result.usages.length,
+    warningCount: result.warnings.length,
+  });
+
   await derivePersistence.persistDerivedResults(
     result,
     input.onPersistProgress,
   );
+
+  logDeriveHeap("persisted", {
+    scanTaskAttemptId: input.scanTaskAttemptId,
+    resourceType,
+    targetCount: result.targets.length,
+    usageCount: result.usages.length,
+  });
 
   for (const warning of result.warnings) {
     logger.warn(
