@@ -104,11 +104,19 @@ const PUBLISH_QUERY_BUDGET = 400;
  * 1a 批量收敛的单批图片数上限。
  *
  * 1a 已改为整块批量收敛(convergeProductsBatch), 往返次数与图片数/商品数基本无关
- * (固定约 21 次), 单批耗时只受批量 SQL 体积影响。因此不再按"估算往返次数"切块,
- * 改为按图片数切: 300 张图约对应 300 行 upsert, 单批耗时仍远低于 30s 事务上限。
- * 实测: 94 张图/56 个商品由 3 批降为 1 批。
+ * (固定约 21 次), 单批耗时只受批量 SQL 体积影响。因此按图片数切块。
+ *
+ * 取值 1500（2026-12-09 由 300 上调, 依据生产实测）:
+ * - 生产容器到 PG 的单次往返固定 63ms（裸 TCP 握手即 63.6ms, 与 SQL/驱动无关）,
+ *   故 publish 耗时的主项是"往返次数 × 63ms"。7119 图/300 = 24 批 × 约 26 次往返
+ *   = 624 × 63ms ≈ 39s, 实测该段 45s。
+ * - 提到 1500 后为 5 批, 往返降到约 130 次, 该段预计 ~8s。
+ * - 上限由堆决定, 不由事务超时决定: 单批往返数固定, 1500 行单批约 2.1s ≪ 30s 超时;
+ *   而首次扫描 createMany 的堆峰值实测 300 行 +5.6MB / 1500 行 +23.5MB / 2500 行 +30.6MB
+ *   / 3000 行 +46.8MB, publish 基线堆约 95MB、worker 上限 144MB ⇒ 1500 后余量 26MB,
+ *   2500 只剩 18MB, 3000 会贴上限。故 1500 是收益与堆余量的交点。
  */
-const PUBLISH_PRODUCT_MEDIA_BATCH_SIZE = 300;
+const PUBLISH_PRODUCT_MEDIA_BATCH_SIZE = 1500;
 
 /**
  * 单商品收敛的往返次数估算。
@@ -127,12 +135,21 @@ function estimateProductConvergeRoundTrips(): number {
 
 /**
  * candidate/投影重建的切块上限（按 target 条数）。
- * 批量实现下单块往返次数与条数无关，300 条约 10 次往返，远低于单块事务预算。
+ * 批量实现下单块往返次数与条数无关（约 10 次）。
+ *
+ * 取值 1500（2026-12-09 由 300 上调）: 该段实测 7146 个 target 耗时 19.8s, 按 24 批 ×
+ * 约 13 次往返 × 63ms 完全吻合 ⇒ 纯往返开销。提到 1500 后为 5 批, 预计 ~4s。
+ * 上限同样受堆约束（1500 条 createMany +23.5MB, 详见 PUBLISH_PRODUCT_MEDIA_BATCH_SIZE）。
  */
-const PUBLISH_IMPACTED_TARGET_BATCH_SIZE = 300;
+const PUBLISH_IMPACTED_TARGET_BATCH_SIZE = 1500;
 
-/** FILES 目标整批 upsert 的切块上限（按目标条数） */
-const PUBLISH_FILE_TARGET_BATCH_SIZE = 300;
+/**
+ * FILES 目标整批 upsert 的切块上限（按目标条数）。
+ *
+ * 取值 1500（2026-12-09 由 300 上调）: 实测 7133 条耗时 6.6s（24 批 × 约 6 次往返），
+ * 提到 1500 后为 5 批, 预计 ~1.9s。
+ */
+const PUBLISH_FILE_TARGET_BATCH_SIZE = 1500;
 
 /** Collection 整批收敛的切块上限（按系列条数） */
 const PUBLISH_COLLECTION_BATCH_SIZE = 200;
