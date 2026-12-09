@@ -47,6 +47,56 @@ function logDeriveHeap(
 }
 
 /**
+ * persist 阶段的细粒度堆探针。
+ *
+ * 由来（2026-12-09）：上一轮打点只能把峰值夹在 `staging-loaded` 与 `persisted` 之间，
+ * 实测该区间涨了约 28MB，但区间内有三个性质完全不同的分配源，无法区分：
+ *   1) 全量 targets / usages 数组与去重 Map 的常驻 —— 但 `staging-loaded` 采样已包含它们，
+ *      若增量为 0 则可排除；
+ *   2) `chunkArray` 切片、`createMany` 的 data 数组、`UPDATE ... FROM (VALUES ...)` 的
+ *      参数对象（每行一个 `Prisma.Sql` 实例）—— 这些是**每块新分配**的临时对象；
+ *   3) 上述临时对象未被及时回收形成的累积（V8 在 144MB 上限下 GC 更懒）。
+ *
+ * 探针在每块的「事务前 / 查已有后 / 建缺失后 / SQL 构造后 / 事务后」各打一行，
+ * 并带 `deltaMb`（相对上一条采样的增量）。曲线的形状直接区分结论：
+ * - 阶梯单调上升且每块增量相近 ⇒ 临时对象累积（GC 懒），峰值随块数线性增长；
+ * - 单块内 `sql-built` 突增、`batch-after` 回落 ⇒ 构造开销是瞬时尖峰，可被 GC 回收；
+ * - `batch-after` 与 `batch-before` 持平 ⇒ 该块无泄漏。
+ */
+type PersistHeapPhase =
+  | "begin"
+  | "batch-before"
+  | "after-load-existing"
+  | "after-create"
+  | "sql-built"
+  | "batch-after";
+
+interface PersistHeapProbe {
+  log(phase: PersistHeapPhase, extra?: Record<string, unknown>): void;
+}
+
+function createPersistHeapProbe(
+  context: Record<string, unknown>,
+): PersistHeapProbe {
+  let prevHeapUsedMb: number | null = null;
+
+  return {
+    log(phase, extra) {
+      const sample = sampleHeap();
+      const deltaMb =
+        prevHeapUsedMb === null
+          ? 0
+          : Math.round((sample.heapUsedMb - prevHeapUsedMb) * 10) / 10;
+      prevHeapUsedMb = sample.heapUsedMb;
+      logger.info(
+        { phase, ...sample, deltaMb, ...context, ...extra },
+        "derive.persist-heap-sample",
+      );
+    },
+  };
+}
+
+/**
  * 派生结果落库的分块大小。
  *
  * 每块固定 3 次往返（查已有 1 + createMany 1 + 批量 UPDATE 1），与块内行数无关；
@@ -971,6 +1021,13 @@ async function persistDerivedResults(
   let persistedUsages = 0;
   let lastReportedAt = 0;
 
+  const probe = createPersistHeapProbe({
+    targetCount: result.targets.length,
+    usageCount: result.usages.length,
+    chunkSize: DERIVE_PERSIST_CHUNK_SIZE,
+  });
+  probe.log("begin");
+
   const report = async (final: boolean): Promise<void> => {
     if (!onProgress) {
       return;
@@ -1001,19 +1058,45 @@ async function persistDerivedResults(
     }
   };
 
-  for (const targetBatch of chunkArray(result.targets, DERIVE_PERSIST_CHUNK_SIZE)) {
+  const targetBatches = chunkArray(result.targets, DERIVE_PERSIST_CHUNK_SIZE);
+  for (let index = 0; index < targetBatches.length; index += 1) {
+    const targetBatch = targetBatches[index];
+    probe.log("batch-before", {
+      kind: "target",
+      batchIndex: index,
+      batchCount: targetBatches.length,
+      batchSize: targetBatch.length,
+    });
     await withLongTransaction(async (tx) => {
-      await upsertResultTargetsBatch(tx, targetBatch);
+      await upsertResultTargetsBatch(tx, targetBatch, probe, index);
     });
     persistedTargets += targetBatch.length;
+    probe.log("batch-after", {
+      kind: "target",
+      batchIndex: index,
+      persistedTargets,
+    });
     await report(false);
   }
 
-  for (const usageBatch of chunkArray(result.usages, DERIVE_PERSIST_CHUNK_SIZE)) {
+  const usageBatches = chunkArray(result.usages, DERIVE_PERSIST_CHUNK_SIZE);
+  for (let index = 0; index < usageBatches.length; index += 1) {
+    const usageBatch = usageBatches[index];
+    probe.log("batch-before", {
+      kind: "usage",
+      batchIndex: index,
+      batchCount: usageBatches.length,
+      batchSize: usageBatch.length,
+    });
     await withLongTransaction(async (tx) => {
-      await upsertResultUsagesBatch(tx, usageBatch);
+      await upsertResultUsagesBatch(tx, usageBatch, probe, index);
     });
     persistedUsages += usageBatch.length;
+    probe.log("batch-after", {
+      kind: "usage",
+      batchIndex: index,
+      persistedUsages,
+    });
     await report(false);
   }
 
@@ -1070,12 +1153,19 @@ function usageKeyOf(row: {
 async function upsertResultTargetsBatch(
   tx: Prisma.TransactionClient,
   targets: readonly DerivedTargetRecord[],
+  probe?: PersistHeapProbe,
+  batchIndex?: number,
 ): Promise<void> {
   if (targets.length === 0) {
     return;
   }
 
   const idByKey = await loadExistingTargetIds(tx, targets);
+  probe?.log("after-load-existing", {
+    kind: "target",
+    batchIndex,
+    existingCount: idByKey.size,
+  });
 
   const toCreate = targets.filter((row) => !idByKey.has(targetKeyOf(row)));
 
@@ -1096,6 +1186,11 @@ async function upsertResultTargetsBatch(
       })),
       skipDuplicates: true,
     });
+    probe?.log("after-create", {
+      kind: "target",
+      batchIndex,
+      createdCount: toCreate.length,
+    });
   }
 
   const toUpdate = targets
@@ -1109,7 +1204,13 @@ async function upsertResultTargetsBatch(
     return;
   }
 
-  await tx.$executeRaw(buildResultTargetUpdateQuery(toUpdate));
+  const updateQuery = buildResultTargetUpdateQuery(toUpdate);
+  probe?.log("sql-built", {
+    kind: "target",
+    batchIndex,
+    updatedCount: toUpdate.length,
+  });
+  await tx.$executeRaw(updateQuery);
 }
 
 /**
@@ -1123,12 +1224,19 @@ async function upsertResultTargetsBatch(
 async function upsertResultUsagesBatch(
   tx: Prisma.TransactionClient,
   usages: readonly DerivedUsageRecord[],
+  probe?: PersistHeapProbe,
+  batchIndex?: number,
 ): Promise<void> {
   if (usages.length === 0) {
     return;
   }
 
   const idByKey = await loadExistingUsageIds(tx, usages);
+  probe?.log("after-load-existing", {
+    kind: "usage",
+    batchIndex,
+    existingCount: idByKey.size,
+  });
 
   const toCreate = usages.filter((row) => !idByKey.has(usageKeyOf(row)));
 
@@ -1149,6 +1257,11 @@ async function upsertResultUsagesBatch(
       })),
       skipDuplicates: true,
     });
+    probe?.log("after-create", {
+      kind: "usage",
+      batchIndex,
+      createdCount: toCreate.length,
+    });
   }
 
   const toUpdate = usages
@@ -1162,7 +1275,13 @@ async function upsertResultUsagesBatch(
     return;
   }
 
-  await tx.$executeRaw(buildResultUsageUpdateQuery(toUpdate));
+  const updateQuery = buildResultUsageUpdateQuery(toUpdate);
+  probe?.log("sql-built", {
+    kind: "usage",
+    batchIndex,
+    updatedCount: toUpdate.length,
+  });
+  await tx.$executeRaw(updateQuery);
 }
 
 /**
