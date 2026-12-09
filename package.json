@@ -34,6 +34,7 @@
     "relations": "node --experimental-strip-types E:/typescript-prisma-query-tool/src/cli.ts relations",
     "testpublish": "tsx tests/publish-scan.test.ts",
     "clear:alt": "tsx scripts/clear-media-alt.ts",
+    "verify:ring": "tsx scripts/verify-ring-geometry.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

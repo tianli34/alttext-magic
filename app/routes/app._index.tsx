@@ -12,7 +12,7 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { getBootstrapData } from "../../server/modules/bootstrap/bootstrap.service";
 import { syncBillingOnAppOpen } from "../../server/modules/billing/sync-on-app-open.server";
-import { ImageStatusPie, type ImageGroupStats } from "../components/dashboard/ImageStatusPie";
+import { ImageStatusRing, type ImageGroupStats } from "../components/dashboard/ImageStatusRing";
 import { QuotaSummary } from "../components/dashboard/QuotaSummary";
 import { ScanProgressFloat } from "../components/dashboard/ScanProgressFloat";
 import { IncrementalScanFeedbackCard } from "../components/dashboard/IncrementalScanFeedback";
@@ -542,11 +542,11 @@ function DashboardContent() {
               </s-text>
             </s-stack>
 
-            {/* 图片状态：扫描中为「缺 Alt 数/图片总数」进度环（解析阶段逐批增长），
-                扫描结束为 缺 Alt / 有 Alt / 装饰性 三分类饼图（汇总所有分组）。
-                点击扫描到 dashboard 轮询刷新之间（rescanning）也先进入进度态，
-                避免出现「浮窗已在跑、饼图还是旧分布」的错位 */}
-            <ImageStatusPie
+            {/* 图片状态：统一为环形图，扫描中环上只有「缺 Alt」一段（解析阶段逐批增长），
+                扫描结束后同一位置补上「有 Alt / 装饰性」两段（汇总所有分组）。
+                点击扫描到 dashboard 轮询刷新之间（rescanning）也先进入扫描态，
+                避免出现「浮窗已在跑、环上还是旧分布」的错位 */}
+            <ImageStatusRing
               groups={groups}
               isScanning={scanInProgress}
               liveScan={{

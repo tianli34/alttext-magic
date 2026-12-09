@@ -65,11 +65,11 @@ export const zhCN = {
   "dashboard.needNoticeAck": "请先完成首次扫描说明确认。",
   "dashboard.goConfirm": "前往确认",
 
-  /* ---------------- Dashboard：状态饼图 ---------------- */
+  /* ---------------- Dashboard：图片状态环形图 ---------------- */
   "pie.title": "图片状态分布",
   "pie.empty": "暂无统计数据。请完成首次扫描后查看仪表盘。",
   "pie.total": "总计",
-  "pie.ariaLabel": "图片状态分布饼状图：{summary}。共 {total} 张。",
+  "pie.ariaLabel": "图片状态分布环形图：{summary}。共 {total} 张。",
   "pie.sliceTitle": "{label}：{count} 张（{percent}%）",
   "pie.legendValue": "{count}（{percent}%）",
   "pie.status.missingAlt": "缺 Alt",
