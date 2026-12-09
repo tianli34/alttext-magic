@@ -82,7 +82,9 @@ export const zhCN = {
     "正在扫描：缺 Alt {missing} 张，图片总数 {total} 张（{percent}%）。",
   "pie.scan.collectingA11y": "正在扫描：尚在收集图片清单。",
   "pie.scan.liveHint": "扫描进行中：缺 Alt 数随解析实时增长。",
-  "pie.scan.fallbackHint": "扫描进行中：暂无实时统计，显示上一次发布结果。",
+  /* 扫描中且尚无实时统计：刻度环占位，不显示上一次的数据 */
+  "pie.scan.placeholderTitle": "扫描中…",
+  "pie.scan.placeholderHint": "四类分组待生成",
 
   /* ---------------- Dashboard：额度摘要 ---------------- */
   "quota.current": "当前额度：",

@@ -549,10 +549,16 @@ function DashboardContent() {
             <ImageStatusRing
               groups={groups}
               isScanning={scanInProgress}
-              liveScan={{
-                missingAlt: scanLive.missingAltImages,
-                totalImages: scanLive.scannedImages,
-              }}
+              // 点击扫描到新任务建立之间（rescanning）仍持有上一个任务的实时进度，
+              // 传 null 让环立刻进入「扫描中」占位，避免闪一下上一次的分布
+              liveScan={
+                rescanning
+                  ? null
+                  : {
+                      missingAlt: scanLive.missingAltImages,
+                      totalImages: scanLive.scannedImages,
+                    }
+              }
             />
 
             {/* 当前额度卡片 */}

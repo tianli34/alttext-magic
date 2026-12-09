@@ -2,16 +2,20 @@
  * File: app/components/dashboard/ImageStatusRing.tsx
  * Purpose: 仪表盘图片状态环形图（唯一形态，不再按扫描状态切换图形）。
  *
- * 历史沿革：本组件原名 ImageStatusPie，扫描中渲染单值进度环、扫描结束后换成品实心饼图，
- * 两套几何实现并存。实心饼图已删除——扫描中只有「缺 Alt」一段随解析增长，扫描结束后
- * 同一位置长出「有 Alt」「装饰性」两段。因此不存在「结束后换成另一种图」的分支，
- * 环心焦点位（缺 Alt 占比与分母）在两种状态下也保持一致。
+ * 三种状态，同一位置同一尺寸：
+ *  1. 扫描中且尚无实时统计 —— 刻度环占位（灰色短刻整体旋转 + 透明度阶梯），
+ *     环心只说「扫描中 / 四类分组待生成」。这时**不显示任何数字**，也不回退到
+ *     上一次发布结果：旧分布会被误读成「本次扫描已有结论」。
+ *  2. 扫描中且实时统计已到达 —— 环上只有「缺 Alt」一段，随解析逐批增长。
+ *  3. 扫描结束 —— 同一位置补上「有 Alt」「装饰性」两段，环心给缺 Alt 占比与分母。
+ *
+ * 历史沿革：本组件原名 ImageStatusPie，扫描结束后曾渲染实心饼图，与进度环是两套
+ * 视觉语言。实心饼图已删除，不存在「结束后换成另一种图」的分支。
  *
  * 口径：三类互斥且互补，total = hasAlt + decorative + unprocessed。
  * 「缺 Alt」取 unprocessed：alt 为空且未被标记为装饰性，天然排除装饰性图片。
  *
  * 几何计算在 app/lib/ring-geometry.ts（纯函数，可单独验证）；本文件只负责渲染与文案。
- * 纯 SVG（circle + strokeDasharray），不依赖图表库。
  */
 
 import { useLocale, useT } from "../../i18n/provider";
@@ -25,6 +29,7 @@ import {
   type RingEntry,
 } from "../../lib/ring-geometry";
 import type { MessageKey } from "../../i18n/messages/zh-CN";
+import styles from "./ImageStatusRing.module.css";
 
 /** 单分组统计（与 GET /api/dashboard 的 groups 元素字段对齐） */
 export interface ImageGroupStats {
@@ -70,11 +75,121 @@ interface ImageStatusRingProps {
   /** 是否正在全量扫描：为 true 时环上只有「缺 Alt」一段 */
   isScanning?: boolean;
   /**
-   * 扫描期实时统计。有值时优先用它（解析阶段逐批增长）；
-   * 实时数据尚未到达（仍为 0）时回退到已发布分组统计。
+   * 扫描期实时统计。为 0 或 null 表示解析阶段还没有产出任何计数，
+   * 此时展示刻度环占位（不回退到已发布统计）。
    */
   liveScan?: LiveScanAltStats | null;
 }
+
+/* ---------------------------------------------------------------- */
+/*  无数据占位：刻度环                                                */
+/* ---------------------------------------------------------------- */
+
+/** 刻度数量：每 10° 一根 */
+const PLACEHOLDER_TICKS = 36;
+const PLACEHOLDER_TICK_WIDTH = 5;
+const PLACEHOLDER_TICK_LENGTH = 14;
+
+/**
+ * 扫描中、尚无实时统计时的刻度环占位。
+ *
+ * 不用「底环 + 空扇段」表达这个状态：空环看起来像「0 张图片」，而实际是「还不知道」。
+ * 旋转的刻度环明确表示「在跑」，且与数据环同尺寸同心——第一批统计到达时是原地
+ * 从刻度环变成实心环，没有布局跳动。
+ */
+function ScanningPlaceholder() {
+  const t = useT();
+
+  const tickAngle = 360 / PLACEHOLDER_TICKS;
+  // 刻度中心线落在环的厚度带中心（RING_RADIUS），内外各占一半长度
+  const tickY = RING_CENTER - RING_RADIUS - PLACEHOLDER_TICK_LENGTH / 2;
+
+  return (
+    <s-box padding="base" borderRadius="base" borderWidth="base">
+      <s-stack direction="block" gap="base">
+        <s-heading>{t("pie.title")}</s-heading>
+
+        <div style={{ display: "flex", justifyContent: "center" }}>
+          <div
+            style={{
+              position: "relative",
+              width: RING_SIZE,
+              height: RING_SIZE,
+              flexShrink: 0,
+            }}
+          >
+            <svg
+              width={RING_SIZE}
+              height={RING_SIZE}
+              viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+              role="img"
+              aria-label={t("pie.scan.collectingA11y")}
+            >
+              {/* 整体旋转靠 CSS 动画（CSS module 里定义）；逐段透明度阶梯让旋转可见 */}
+              <g className={styles.placeholderRing}>
+                {Array.from({ length: PLACEHOLDER_TICKS }, (_, index) => (
+                  <rect
+                    key={index}
+                    x={RING_CENTER - PLACEHOLDER_TICK_WIDTH / 2}
+                    y={tickY}
+                    width={PLACEHOLDER_TICK_WIDTH}
+                    height={PLACEHOLDER_TICK_LENGTH}
+                    rx={1}
+                    fill="var(--p-color-bg-fill-secondary, #e3e4e8)"
+                    // 透明度从 0.25 线性升到 0.9，首尾相接的跳变就是拖尾头部
+                    opacity={0.25 + (0.65 * index) / PLACEHOLDER_TICKS}
+                    transform={`rotate(${tickAngle * index} ${RING_CENTER} ${RING_CENTER})`}
+                  />
+                ))}
+              </g>
+            </svg>
+
+            {/* 环心文案：这里没有数字可报，只说状态；状态已由 svg 的 aria-label 播报 */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "0.25rem",
+                textAlign: "center",
+                padding: `${RING_STROKE}px`,
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  lineHeight: 1.3,
+                  color: "var(--p-color-text-secondary, #6d7175)",
+                }}
+              >
+                {t("pie.scan.placeholderTitle")}
+              </span>
+              <span
+                style={{
+                  fontSize: "0.75rem",
+                  lineHeight: 1.3,
+                  color: "var(--p-color-text-secondary, #6d7175)",
+                }}
+              >
+                {t("pie.scan.placeholderHint")}
+              </span>
+            </div>
+          </div>
+        </div>
+      </s-stack>
+    </s-box>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+/*  环形图                                                            */
+/* ---------------------------------------------------------------- */
 
 export function ImageStatusRing({
   groups,
@@ -98,22 +213,19 @@ export function ImageStatusRing({
   const publishedTotal =
     totals.MISSING_ALT + totals.HAS_ALT + totals.DECORATIVE;
 
-  // 扫描期优先用解析阶段的实时计数（逐批增长），实时数据未到达时回退到已发布统计
-  const liveTotal = liveScan?.totalImages ?? 0;
-  const useLive = isScanning && liveTotal > 0;
-
+  // 扫描期只认本次解析的实时计数（逐批增长）。没有实时数据时**不回退**到上一次
+  // 发布结果——旧分布会让用户误以为本次扫描已经有结论，改由刻度环占位表达「在跑」。
+  const total = isScanning ? (liveScan?.totalImages ?? 0) : publishedTotal;
   const missingAlt = isScanning
-    ? useLive
-      ? (liveScan?.missingAlt ?? 0)
-      : totals.MISSING_ALT
+    ? (liveScan?.missingAlt ?? 0)
     : totals.MISSING_ALT;
-  const total = isScanning
-    ? useLive
-      ? liveTotal
-      : publishedTotal
-    : publishedTotal;
 
-  // 无数据兜底：已完成扫描但三类全为 0
+  // 扫描中且解析阶段还没产出任何计数：占位刻度环
+  if (isScanning && total === 0) {
+    return <ScanningPlaceholder />;
+  }
+
+  // 已完成扫描但三类全为 0：明确告知没有数据，用空态而不是空环
   if (!isScanning && total === 0) {
     return (
       <s-box
@@ -150,26 +262,23 @@ export function ImageStatusRing({
 
   const segments = buildRingSegments(entries, total);
 
-  const hasData = total > 0;
-  const percent = hasData ? Math.round((missingAlt / total) * 100) : 0;
+  const percent = Math.round((missingAlt / total) * 100);
 
   // 无障碍摘要：结果态拼三类百分比，扫描态只报缺 Alt 与总数
   const summary = segments
     .map((segment) => `${segment.label} ${segment.percent}%`)
     .join(t("common.listSeparator"));
 
-  const ariaLabel = !hasData
-    ? t("pie.scan.collectingA11y")
-    : isScanning
-      ? t("pie.scan.ariaLabel", {
-          missing: formatNumber(missingAlt, locale),
-          total: formatNumber(total, locale),
-          percent,
-        })
-      : t("pie.ariaLabel", {
-          summary,
-          total: formatNumber(total, locale),
-        });
+  const ariaLabel = isScanning
+    ? t("pie.scan.ariaLabel", {
+        missing: formatNumber(missingAlt, locale),
+        total: formatNumber(total, locale),
+        percent,
+      })
+    : t("pie.ariaLabel", {
+        summary,
+        total: formatNumber(total, locale),
+      });
 
   return (
     <s-box padding="base" borderRadius="base" borderWidth="base">
@@ -287,43 +396,29 @@ export function ImageStatusRing({
               >
                 {t("pie.status.missingAlt")}
               </span>
-              {hasData ? (
-                <>
-                  <span
-                    style={{
-                      fontSize: "1.5rem",
-                      fontWeight: 650,
-                      lineHeight: 1.2,
-                      color: MISSING_ALT_COLOR,
-                    }}
-                  >
-                    {t("pie.scan.percent", { percent })}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: "0.8125rem",
-                      lineHeight: 1.2,
-                      color: "var(--p-color-text-secondary, #6d7175)",
-                      wordBreak: "break-word",
-                    }}
-                  >
-                    {t("pie.scan.fraction", {
-                      missing: formatNumber(missingAlt, locale),
-                      total: formatNumber(total, locale),
-                    })}
-                  </span>
-                </>
-              ) : (
-                <span
-                  style={{
-                    fontSize: "0.875rem",
-                    lineHeight: 1.2,
-                    color: "var(--p-color-text-secondary, #6d7175)",
-                  }}
-                >
-                  {t("scan.collecting")}
-                </span>
-              )}
+              <span
+                style={{
+                  fontSize: "1.5rem",
+                  fontWeight: 650,
+                  lineHeight: 1.2,
+                  color: MISSING_ALT_COLOR,
+                }}
+              >
+                {t("pie.scan.percent", { percent })}
+              </span>
+              <span
+                style={{
+                  fontSize: "0.8125rem",
+                  lineHeight: 1.2,
+                  color: "var(--p-color-text-secondary, #6d7175)",
+                  wordBreak: "break-word",
+                }}
+              >
+                {t("pie.scan.fraction", {
+                  missing: formatNumber(missingAlt, locale),
+                  total: formatNumber(total, locale),
+                })}
+              </span>
             </div>
           </div>
 
@@ -352,17 +447,8 @@ export function ImageStatusRing({
               </s-stack>
             ))}
 
-            {/* 无数据时也给一条占位，避免图例区完全空白 */}
-            {!hasData && (
-              <s-stack direction="inline" gap="small">
-                <s-text tone="neutral">{t("common.noData")}</s-text>
-              </s-stack>
-            )}
-
             {isScanning ? (
-              <s-text tone="neutral">
-                {useLive ? t("pie.scan.liveHint") : t("pie.scan.fallbackHint")}
-              </s-text>
+              <s-text tone="neutral">{t("pie.scan.liveHint")}</s-text>
             ) : (
               <s-stack direction="inline" gap="small">
                 <s-text tone="neutral">{t("pie.total")}</s-text>

@@ -1,0 +1,31 @@
+/**
+ * File: app/components/dashboard/ImageStatusRing.module.css
+ * Purpose: 无数据期间「扫描中」刻度环的旋转动画。
+ *
+ * 36 段沿圆周均匀分布的环，整体旋转在视觉上是静止的（圆周对称）——
+ * 必须叠加逐段透明度阶梯，旋转才看得出来，那就是「还在跑」的唯一信号。
+ * 透明度从 0.15 线性升到 0.75，首尾相接形成的跳变正好是拖尾的头部。
+ */
+
+.placeholderRing {
+  /* SVG 元素以 viewBox 坐标为 transform 参考系，110 即环心（RING_SIZE / 2） */
+  transform-box: view-box;
+  transform-origin: 110px 110px;
+  animation: ringSpin 1.5s linear infinite;
+}
+
+@keyframes ringSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 尊重系统「减少动态效果」：停转，保留可读的静态刻度 */
+@media (prefers-reduced-motion: reduce) {
+  .placeholderRing {
+    animation: none;
+  }
+}
