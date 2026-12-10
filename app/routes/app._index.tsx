@@ -204,6 +204,19 @@ function DashboardContent() {
     floatScanJobId ?? dashboardData?.activeScanJobId ?? null;
   const scanLive = useBatchProgress(liveScanJobId, refreshDashboard);
 
+  /**
+   * 扫描是否进行中（实时扫描流驱动）。
+   *
+   * 不能用 dashboardData.isScanning 作为唯一依据：dashboard 的 10 秒轮询
+   * 以 isScanning 自身为启动条件（见下方 effect），而从本页启动扫描时
+   * dashboardData 不会自动重新拉取，isScanning 停在 false ⇒ 轮询永不启动
+   * ⇒ 按钮全程可点。2026-12-10 实测：点「重新扫描」后一键处理始终未禁用，
+   * F5 刷新后才变灰。这里统一以「有扫描任务且未到终态」为准，
+   * 供轮询条件、扫描/一键处理按钮禁用、提示条与饼图共用。
+   */
+  const scanInProgress =
+    rescanning || (liveScanJobId !== null && !scanLive.isTerminal);
+
   /* ---------------------------------------------------------------- */
   /*  获取 Dashboard 数据                                              */
   /* ---------------------------------------------------------------- */
@@ -252,7 +265,9 @@ function DashboardContent() {
   const incrementalSyncing = dashboardData?.incremental?.phase === "SYNCING";
 
   useEffect(() => {
-    if (!dashboardData?.isScanning && !incrementalSyncing) {
+    // 条件必须用实时扫描状态（scanInProgress），不能再用 dashboardData.isScanning：
+    // 后者正是本 effect 要刷新的值，用它当开关会形成自锁（详见 scanInProgress 注释）。
+    if (!scanInProgress && !incrementalSyncing) {
       return;
     }
 
@@ -263,7 +278,7 @@ function DashboardContent() {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [dashboardData?.isScanning, incrementalSyncing]);
+  }, [scanInProgress, incrementalSyncing]);
 
   /* ---------------------------------------------------------------- */
   /*  存在进行中的扫描任务时自动拉起进度浮窗（刷新恢复 / onboarding 跳转）  */
@@ -312,6 +327,9 @@ function DashboardContent() {
         setDismissedScanJobId(null);
         setFloatScanJobId(result.scanJobId);
         setRescanning(false);
+        // 立即重拉一次 dashboard：让 isScanning / activeScanJobId 与新任务同步，
+        // 否则页面上的扫描提示条、按钮禁用态都要等扫描终态才更新。
+        refreshDashboard();
 
         // 开发环境：将排查命令写入剪贴板，异常时可直接在终端粘贴运行
         if (import.meta.env.DEV) {
@@ -331,7 +349,7 @@ function DashboardContent() {
       setRescanError(t("common.networkError"));
       setRescanning(false);
     }
-  }, [dashboardData, shopify, t]);
+  }, [dashboardData, refreshDashboard, shopify, t]);
 
   const handleQuickProcess = useCallback(async () => {
     // 立即弹出准备弹窗（PREFLIGHT_LOADING），候选统计请求在弹窗打开后发起，
@@ -376,21 +394,12 @@ function DashboardContent() {
 
   const groups = dashboardData?.groups ?? [];
   const lastPublishedAt = dashboardData?.lastPublishedAt ?? null;
-  const isScanning = dashboardData?.isScanning ?? false;
   const activeScanJobId = dashboardData?.activeScanJobId ?? null;
-  // 当 isScanning 或 rescanning 时，按钮 disabled
-  const isScanButtonDisabled = isScanning || rescanning;
-  const isQuickProcessDisabled = isScanning || flow.phase !== "IDLE";
-
-  /**
-   * 饼图是否进入「扫描进度」形态。
-   *
-   * 比 dashboardData.isScanning 更及时：dashboard 是 10 秒轮询，
-   * 而实时进度是 1 秒推送，两者都以「任务未终态」为准，
-   * 避免出现「浮窗已在解析、饼图仍是上一次分布」的空窗。
-   */
-  const scanInProgress =
-    rescanning || (liveScanJobId !== null && !scanLive.isTerminal);
+  // 扫描/一键处理按钮的禁用依据一律用实时扫描状态（scanInProgress），
+  // 不用 dashboardData.isScanning：后者从本页启动扫描时不会自行更新，
+  // 会让按钮在整轮扫描期间保持可点（见 scanInProgress 定义处注释）。
+  const isScanButtonDisabled = scanInProgress;
+  const isQuickProcessDisabled = scanInProgress || flow.phase !== "IDLE";
 
   // 加载中骨架屏
   if (loading && !dashboardData) {
@@ -445,7 +454,7 @@ function DashboardContent() {
         <s-section heading={t("nav.dashboard")}>
           <s-stack direction="block" gap="large">
             {/* 扫描状态提示条 */}
-            {isScanning && (
+            {scanInProgress && (
               <s-box
                 padding="base"
                 borderRadius="base"
@@ -493,7 +502,7 @@ function DashboardContent() {
                 >
                   {rescanning
                     ? t("dashboard.startingScan")
-                    : isScanning
+                    : scanInProgress
                       ? t("dashboard.scanningButton")
                       : t("dashboard.scan")}
                 </s-button>
