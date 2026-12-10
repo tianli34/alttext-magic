@@ -343,9 +343,11 @@ function resolveProgressFromAttempts(
     failedImages,
     // Redis 过期回算场景无 objectCount 数据（发现阶段依赖 Redis 实时值），置 0。
     discoveredObjects: 0,
-    // 实时缺 Alt 统计同样只存在于 Redis（解析期逐批累加），回算场景置 0，
+    // 实时三段统计同样只存在于 Redis（解析期逐批累加），回算场景置 0，
     // 前端会回退到已发布口径。
     scannedImages: 0,
+    hasAltImages: 0,
+    decorativeImages: 0,
     missingAltImages: 0,
     resourceTotals,
     status,

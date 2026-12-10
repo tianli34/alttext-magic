@@ -135,12 +135,16 @@ export interface ScanProgressSummary {
   /** 发现阶段已发现对象数（Bulk objectCount 聚合，用于不确定进度计数） */
   discoveredObjects: number;
   /**
-   * 解析阶段已扫到的去重后图片目标数（扫描期饼图分母）。
+   * 解析阶段已扫到的去重后图片目标数（扫描期环形图分母）。
    * 与 totalImages 口径不同：totalImages 按 attempt 累加、跨资源会重复计数，
    * 这里以 `${altPlane}:${writeTargetId}` 去重，和发布后的分组总数一致。
    */
   scannedImages: number;
-  /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性图片，扫描期饼图分子） */
+  /** 解析阶段已扫到且有 Alt 的目标数（未标记装饰性） */
+  hasAltImages: number;
+  /** 解析阶段已扫到且被标记为装饰性的目标数 */
+  decorativeImages: number;
+  /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性图片） */
   missingAltImages: number;
   /** 按资源类型拆分的图片处理进度（用于每类独立进度条） */
   resourceTotals: ScanResourceTotals;

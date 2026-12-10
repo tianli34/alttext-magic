@@ -6,8 +6,10 @@
  *  1. 扫描中且尚无实时统计 —— 刻度环占位（灰色短刻整体旋转 + 透明度阶梯），
  *     环心只说「扫描中 / 四类分组待生成」。这时**不显示任何数字**，也不回退到
  *     上一次发布结果：旧分布会被误读成「本次扫描已有结论」。
- *  2. 扫描中且实时统计已到达 —— 环上只有「缺 Alt」一段，随解析逐批增长。
- *  3. 扫描结束 —— 同一位置补上「有 Alt」「装饰性」两段，环心给缺 Alt 占比与分母。
+ *  2. 扫描中且实时统计已到达 —— 环上直接给「缺 Alt / 有 Alt / 装饰性」三段，
+ *     随解析逐批增长。三段来自同一批 staging 行（alt 文本 + 装饰标记），
+ *     不需要等 publish 后才拆分。
+ *  3. 扫描结束 —— 同一组扇段改用已发布统计，环心给缺 Alt 占比与分母。
  *
  * 位置一致性由结构保证：三种状态都走 RingRow，环永远在卡片左侧同一坐标上。
  * 不要给某个状态单独写容器——曾经占位态用了居中容器，切换时环会横向跳一下。
@@ -70,7 +72,11 @@ const MISSING_ALT_COLOR = STATUS_META[0].color;
 export interface LiveScanAltStats {
   /** 已扫到且缺 Alt 的图片数（已排除装饰性图片） */
   missingAlt: number;
-  /** 已扫到的去重后图片总数 */
+  /** 已扫到且有 Alt 的图片数（未标记装饰性） */
+  hasAlt: number;
+  /** 已扫到且被标记为装饰性的图片数 */
+  decorative: number;
+  /** 已扫到的去重后图片总数（= 三类之和） */
   totalImages: number;
 }
 
@@ -248,25 +254,33 @@ export function ImageStatusRing({
   const locale = useLocale();
 
   // 汇总三类数量：缺 Alt（排除装饰性）/ 有 Alt / 装饰性
-  const totals: Record<StatusKey, number> = {
+  const publishedTotals: Record<StatusKey, number> = {
     MISSING_ALT: 0,
     HAS_ALT: 0,
     DECORATIVE: 0,
   };
   for (const group of groups) {
-    totals.MISSING_ALT += group.unprocessed;
-    totals.HAS_ALT += group.hasAlt;
-    totals.DECORATIVE += group.decorative;
+    publishedTotals.MISSING_ALT += group.unprocessed;
+    publishedTotals.HAS_ALT += group.hasAlt;
+    publishedTotals.DECORATIVE += group.decorative;
   }
   const publishedTotal =
-    totals.MISSING_ALT + totals.HAS_ALT + totals.DECORATIVE;
+    publishedTotals.MISSING_ALT +
+    publishedTotals.HAS_ALT +
+    publishedTotals.DECORATIVE;
 
-  // 扫描期只认本次解析的实时计数（逐批增长）。没有实时数据时**不回退**到上一次
-  // 发布结果——旧分布会让用户误以为本次扫描已经有结论，改由刻度环占位表达「在跑」。
+  // 扫描期直接用本次解析的实时三段计数（逐批增长），不回退到上一次发布结果——
+  // 旧分布会让用户误以为本次扫描已经有结论；没有实时数据时由刻度环占位表达「在跑」。
+  // 三段在解析阶段就是同一批数据里同时得出的，不必等 publish 才拆分。
+  const totals: Record<StatusKey, number> = isScanning
+    ? {
+        MISSING_ALT: liveScan?.missingAlt ?? 0,
+        HAS_ALT: liveScan?.hasAlt ?? 0,
+        DECORATIVE: liveScan?.decorative ?? 0,
+      }
+    : publishedTotals;
   const total = isScanning ? (liveScan?.totalImages ?? 0) : publishedTotal;
-  const missingAlt = isScanning
-    ? (liveScan?.missingAlt ?? 0)
-    : totals.MISSING_ALT;
+  const missingAlt = totals.MISSING_ALT;
 
   // 扫描中且解析阶段还没产出任何计数：占位刻度环
   if (isScanning && total === 0) {
@@ -290,23 +304,14 @@ export function ImageStatusRing({
     );
   }
 
-  // 扫描中只画「缺 Alt」一段（其余两类的进度在扫描发布前没有可信口径）；
-  // 扫描结束后同一位置补上「有 Alt」「装饰性」，分母都是图片总数。
-  const entries: RingEntry[] = isScanning
-    ? [
-        {
-          key: "MISSING_ALT",
-          label: t("pie.status.missingAlt"),
-          color: MISSING_ALT_COLOR,
-          value: missingAlt,
-        },
-      ]
-    : STATUS_META.map((meta) => ({
-        key: meta.key,
-        label: t(meta.labelKey),
-        color: meta.color,
-        value: totals[meta.key],
-      }));
+  // 三种状态同一组扇段（缺 Alt / 有 Alt / 装饰性），只是数据源不同：
+  // 扫描期取实时计数，结束后取已发布统计。段落顺序与图例顺序恒定。
+  const entries: RingEntry[] = STATUS_META.map((meta) => ({
+    key: meta.key,
+    label: t(meta.labelKey),
+    color: meta.color,
+    value: totals[meta.key],
+  }));
 
   const segments = buildRingSegments(entries, total);
 

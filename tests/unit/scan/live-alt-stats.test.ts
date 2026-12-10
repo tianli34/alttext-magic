@@ -4,7 +4,8 @@
  *
  * 覆盖要点:
  * - 目标键必须是 `${altPlane}:${writeTargetId}`，与 alt_target 唯一键口径一致；
- * - 装饰性图片 alt 为空也不计入缺口，但仍算「已扫到的图片」；
+ * - 三类互斥且互补：有 Alt / 装饰性 / 缺 Alt，合计即已扫图片数；
+ * - 装饰性图片 alt 为空也不算缺口，且「装饰性优先于有 alt」与 dashboard SQL 一致；
  * - alt 空值判定与 derive 一致：null / "" 为空，纯空格算非空；
  * - 文章行无图片（imageUrl 为空）不产生目标；
  * - PRODUCT_MEDIA 批里的商品行不是图片，必须忽略。
@@ -82,7 +83,8 @@ describe("classifyLiveAltBatch", () => {
 
     expect(result.missingAltTargetIds).toEqual(["FILE_ALT:m1"]);
     // 纯空格按 derive 的判定算「非空」
-    expect(result.nonMissingTargetIds).toEqual(["FILE_ALT:m2"]);
+    expect(result.hasAltTargetIds).toEqual(["FILE_ALT:m2"]);
+    expect(result.decorativeTargetIds).toEqual([]);
   });
 
   it("FILES 与 PRODUCT_MEDIA 共用 FILE_ALT 平面（跨资源可去重）", () => {
@@ -95,10 +97,11 @@ describe("classifyLiveAltBatch", () => {
     );
 
     expect(result.missingAltTargetIds).toEqual(["FILE_ALT:m1"]);
-    expect(result.nonMissingTargetIds).toEqual([]);
+    expect(result.hasAltTargetIds).toEqual([]);
+    expect(result.decorativeTargetIds).toEqual([]);
   });
 
-  it("装饰性图片 alt 为空也不算缺口，但仍进入非缺口组（计入已扫图片）", () => {
+  it("装饰性图片进入装饰性组（alt 为空也不算缺口，且随扫描计入三段）", () => {
     const decorative = new Set(["COLLECTION_IMAGE_ALT:c1"]);
     const result = classifyLiveAltBatch(
       {
@@ -124,7 +127,23 @@ describe("classifyLiveAltBatch", () => {
     );
 
     expect(result.missingAltTargetIds).toEqual(["COLLECTION_IMAGE_ALT:c2"]);
-    expect(result.nonMissingTargetIds).toEqual(["COLLECTION_IMAGE_ALT:c1"]);
+    expect(result.decorativeTargetIds).toEqual(["COLLECTION_IMAGE_ALT:c1"]);
+    expect(result.hasAltTargetIds).toEqual([]);
+  });
+
+  it("装饰性优先于非空 alt，与 dashboard SQL 的 decorative 口径一致", () => {
+    const decorative = new Set(["FILE_ALT:m9"]);
+    const result = classifyLiveAltBatch(
+      {
+        resourceType: "FILES",
+        rows: [{ mediaImageId: "m9", alt: "已经有 alt", url: "u9" }],
+      },
+      decorative,
+    );
+
+    expect(result.decorativeTargetIds).toEqual(["FILE_ALT:m9"]);
+    expect(result.hasAltTargetIds).toEqual([]);
+    expect(result.missingAltTargetIds).toEqual([]);
   });
 
   it("ARTICLE_IMAGE 跳过没有图片的文章行", () => {
@@ -152,7 +171,8 @@ describe("classifyLiveAltBatch", () => {
     );
 
     expect(result.missingAltTargetIds).toEqual([]);
-    expect(result.nonMissingTargetIds).toEqual(["ARTICLE_IMAGE_ALT:a2"]);
+    expect(result.hasAltTargetIds).toEqual(["ARTICLE_IMAGE_ALT:a2"]);
+    expect(result.decorativeTargetIds).toEqual([]);
   });
 
   it("COLLECTION_IMAGE 跳过没有图片的集合（发布时 presentStatus=NOT_FOUND，不计入分组）", () => {
@@ -173,6 +193,7 @@ describe("classifyLiveAltBatch", () => {
     );
 
     expect(result.missingAltTargetIds).toEqual([]);
-    expect(result.nonMissingTargetIds).toEqual([]);
+    expect(result.hasAltTargetIds).toEqual([]);
+    expect(result.decorativeTargetIds).toEqual([]);
   });
 });

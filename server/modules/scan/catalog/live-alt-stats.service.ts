@@ -1,17 +1,21 @@
 /**
  * File: server/modules/scan/catalog/live-alt-stats.service.ts
- * Purpose: 解析阶段（parse-bulk）的「已扫图片数 / 缺 Alt 数」实时统计。
+ * Purpose: 解析阶段（parse-bulk）的「有 Alt / 装饰性 / 缺 Alt / 已扫图片数」实时统计。
  *
- * 背景：扫描期饼图需要边解析边增长的数字，而不是等 publish 结束（只有那时才写
- * candidate_group_projection）。解析 flush 时 staging 行里就有 alt 文本，
- * 因此可以按批统计；publish 完成后前端会自动切回已发布口径。
+ * 背景：扫描期环形图需要边解析边增长的三段分布，而不是等 publish 结束（只有那时才写
+ * candidate_group_projection）。解析 flush 时 staging 行里就同时有 alt 文本与
+ * （扫描前读入的）装饰性标记，因此三类可以逐批同时得出；publish 完成后前端会自动
+ * 切回已发布口径。
  *
  * 口径（与 derive / dashboard 对齐）：
  * - 目标 ID 用 `${altPlane}:${writeTargetId}` 表示，与 alt_target / scan_result_target 主键口径一致；
- * - 「缺 Alt」= alt 为空且未被标记为装饰性（装饰性图片 alt 通常也为空，但不算缺口）；
+ * - 三类互斥且互补：total = hasAlt + decorative + missingAlt；
+ * - 装饰性优先于「有 alt」：dashboard SQL 的 decorative 只看 decorative_mark.is_active，
+ *   不看 alt 是否为空，实时口径必须同样先判装饰性；
+ * - 「缺 Alt」= alt 为空且未被标记为装饰性；
  * - alt 为空的判定与 derive 的 isAltEmpty 完全一致（null / undefined / ""，纯空格算非空）；
  * - 文章 / 集合行若无图片（imageUrl 为空）不产生目标：发布时它们 presentStatus=NOT_FOUND，
- *   不会进入分组统计，跳过才能保证扫描期数字与发布后的饼图一致。
+ *   不会进入分组统计，跳过才能保证扫描期数字与发布后的环形图一致。
  */
 
 import type { AltPlane, ScanResourceType } from "@prisma/client";
@@ -63,41 +67,50 @@ export type LiveAltBatch =
   | { resourceType: "COLLECTION_IMAGE"; rows: readonly StgCollectionRow[] }
   | { resourceType: "ARTICLE_IMAGE"; rows: readonly StgArticleRow[] };
 
-/** 单批统计结果：两类目标的去重键 */
+/**
+ * 单批统计结果：三类互斥目标的去重键。
+ *
+ * 三类与 dashboard 已发布口径（hasAlt / decorative / unprocessed）一一对应，
+ * 合计即「已扫到的图片数」。解析阶段每一行都同时具备 alt 文本与装饰标记，
+ * 因此三者天然可以同时得出，不必等 publish 后才拆分。
+ */
 export interface LiveAltBatchResult {
-  /**
-   * 「不计入缺口」的目标：有 alt 的，以及被标记为装饰性的。
-   * 两者都计入已扫图片数（分母），但都不算缺 Alt（分子）。
-   */
-  nonMissingTargetIds: string[];
+  /** 有 alt 且未被标记装饰性 */
+  hasAltTargetIds: string[];
+  /** 被标记为装饰性的目标（不管 alt 是否为空） */
+  decorativeTargetIds: string[];
+  /** alt 为空且未被标记装饰性 */
   missingAltTargetIds: string[];
 }
 
 /**
- * 把一批 staging 行分类成「不计缺口」与「缺 alt」两组目标键。
+ * 把一批 staging 行分类成「有 Alt / 装饰性 / 缺 Alt」三组目标键。
  *
  * 纯函数，便于单测覆盖跨资源去重口径与空值判定。
  *
  * @param batch 已 flush 的一批 staging 行
- * @param decorativeKeys 当前店铺激活的装饰性目标键集合（命中则不计入缺 Alt）
+ * @param decorativeKeys 当前店铺激活的装饰性目标键集合
  */
 export function classifyLiveAltBatch(
   batch: LiveAltBatch,
   decorativeKeys: ReadonlySet<string>,
 ): LiveAltBatchResult {
   const altPlane = ALT_PLANE_BY_RESOURCE[batch.resourceType];
-  const nonMissingTargetIds: string[] = [];
+  const hasAltTargetIds: string[] = [];
+  const decorativeTargetIds: string[] = [];
   const missingAltTargetIds: string[] = [];
 
   const push = (writeTargetId: string, altText: string | null): void => {
     const key = toLiveTargetKey(altPlane, writeTargetId);
-    if (!isAltEmpty(altText)) {
-      nonMissingTargetIds.push(key);
+    // 装饰性优先：与 dashboard SQL 的 decorative 口径一致（只看 is_active，
+    // 不看 alt 是否非空），否则「已标记装饰性但仍有 alt」的目标在实时三段里
+    // 会落到「有 Alt」，publish 后突然改判为装饰性。
+    if (decorativeKeys.has(key)) {
+      decorativeTargetIds.push(key);
       return;
     }
-    // 装饰性图片不算缺口，但仍计入「已扫图片数」（由调用方以两组并集统计）
-    if (decorativeKeys.has(key)) {
-      nonMissingTargetIds.push(key);
+    if (!isAltEmpty(altText)) {
+      hasAltTargetIds.push(key);
       return;
     }
     missingAltTargetIds.push(key);
@@ -142,7 +155,7 @@ export function classifyLiveAltBatch(
     }
   }
 
-  return { nonMissingTargetIds, missingAltTargetIds };
+  return { hasAltTargetIds, decorativeTargetIds, missingAltTargetIds };
 }
 
 /* ------------------------------------------------------------------ */
@@ -231,6 +244,8 @@ export async function recordLiveAltBatch(input: {
  */
 export async function readLiveAltStats(scanJobId: string): Promise<{
   scannedImages: number;
+  hasAltImages: number;
+  decorativeImages: number;
   missingAltImages: number;
 } | null> {
   const progress = await getScanProgress(scanJobId);
@@ -238,6 +253,8 @@ export async function readLiveAltStats(scanJobId: string): Promise<{
 
   return {
     scannedImages: progress.scannedImages,
+    hasAltImages: progress.hasAltImages,
+    decorativeImages: progress.decorativeImages,
     missingAltImages: progress.missingAltImages,
   };
 }

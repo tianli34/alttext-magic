@@ -542,8 +542,9 @@ function DashboardContent() {
               </s-text>
             </s-stack>
 
-            {/* 图片状态：统一为环形图，扫描中环上只有「缺 Alt」一段（解析阶段逐批增长），
-                扫描结束后同一位置补上「有 Alt / 装饰性」两段（汇总所有分组）。
+            {/* 图片状态：统一为环形图，扫描中即可给出「缺 Alt / 有 Alt / 装饰性」三段
+                （解析阶段每批 staging 行同时带 alt 文本与装饰标记，三类同步增长），
+                扫描结束后同一位置改用已发布统计。
                 点击扫描到 dashboard 轮询刷新之间（rescanning）也先进入扫描态，
                 避免出现「浮窗已在跑、环上还是旧分布」的错位 */}
             <ImageStatusRing
@@ -556,6 +557,8 @@ function DashboardContent() {
                   ? null
                   : {
                       missingAlt: scanLive.missingAltImages,
+                      hasAlt: scanLive.hasAltImages,
+                      decorative: scanLive.decorativeImages,
                       totalImages: scanLive.scannedImages,
                     }
               }

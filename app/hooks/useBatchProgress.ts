@@ -67,9 +67,13 @@ export interface UseBatchProgressReturn {
   imagePercent: number;
   /** 图片获取是否失败（已到终态但始终未能解析出图片总数） */
   imageFetchFailed: boolean;
-  /** 解析阶段已扫到的去重后图片目标数（扫描期饼图分母） */
+  /** 解析阶段已扫到的去重后图片目标数（扫描期环形图分母） */
   scannedImages: number;
-  /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性，扫描期饼图分子） */
+  /** 解析阶段已扫到且有 Alt 的目标数（未标记装饰性） */
+  hasAltImages: number;
+  /** 解析阶段已扫到且被标记为装饰性的目标数 */
+  decorativeImages: number;
+  /** 解析阶段已扫到且缺 Alt 的目标数（已排除装饰性，扫描期环形图分子） */
   missingAltImages: number;
   /** 是否处于发现阶段（正在收集图片清单，总量未知） */
   isDiscovering: boolean;
@@ -310,6 +314,8 @@ const canStop = !!scanStatus &&
     imagePercent,
     imageFetchFailed,
     scannedImages: effectiveProgress?.scannedImages ?? 0,
+    hasAltImages: effectiveProgress?.hasAltImages ?? 0,
+    decorativeImages: effectiveProgress?.decorativeImages ?? 0,
     missingAltImages: effectiveProgress?.missingAltImages ?? 0,
     isDiscovering,
     discoveredObjects,
