@@ -212,7 +212,7 @@ function DashboardContent() {
    * dashboardData 不会自动重新拉取，isScanning 停在 false ⇒ 轮询永不启动
    * ⇒ 按钮全程可点。2026-12-10 实测：点「重新扫描」后一键处理始终未禁用，
    * F5 刷新后才变灰。这里统一以「有扫描任务且未到终态」为准，
-   * 供轮询条件、扫描/一键处理按钮禁用、提示条与饼图共用。
+   * 供轮询条件、扫描/一键处理按钮禁用、饼图共用。
    */
   const scanInProgress =
     rescanning || (liveScanJobId !== null && !scanLive.isTerminal);
@@ -394,7 +394,6 @@ function DashboardContent() {
 
   const groups = dashboardData?.groups ?? [];
   const lastPublishedAt = dashboardData?.lastPublishedAt ?? null;
-  const activeScanJobId = dashboardData?.activeScanJobId ?? null;
   // 扫描/一键处理按钮的禁用依据一律用实时扫描状态（scanInProgress），
   // 不用 dashboardData.isScanning：后者从本页启动扫描时不会自行更新，
   // 会让按钮在整轮扫描期间保持可点（见 scanInProgress 定义处注释）。
@@ -453,38 +452,6 @@ function DashboardContent() {
       <div ref={sidePanelRail.anchorRef} className={styles.anchor}>
         <s-section heading={t("nav.dashboard")}>
           <s-stack direction="block" gap="large">
-            {/* 扫描状态提示条 */}
-            {scanInProgress && (
-              <s-box
-                padding="base"
-                borderRadius="base"
-                background="strong"
-                borderWidth="base"
-              >
-                <s-stack direction="inline" gap="small">
-                  <s-text tone="info">⏳</s-text>
-                  <s-text>{t("dashboard.scanning")}</s-text>
-                  <s-text tone="neutral">{t("dashboard.scanLagging")}</s-text>
-                  {activeScanJobId && !floatScanJobId && (
-                    <div
-                      onClick={() => {
-                        setDismissedScanJobId(null);
-                        setFloatScanJobId(activeScanJobId);
-                      }}
-                      style={{ display: "inline-block", cursor: "pointer", marginLeft: "0.5rem" }}
-                    >
-                      <s-button
-                        variant="secondary"
-                        accessibilityLabel={t("dashboard.viewProgress")}
-                      >
-                        {t("dashboard.viewProgress")}
-                      </s-button>
-                    </div>
-                  )}
-                </s-stack>
-              </s-box>
-            )}
-
             {/* 重新扫描按钮 */}
             <s-stack direction="inline" gap="base">
               <div

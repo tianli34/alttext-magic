@@ -49,9 +49,6 @@ export const zhCN = {
   /* ---------------- Dashboard ---------------- */
   "dashboard.title": "仪表盘",
   "dashboard.loading": "正在加载仪表盘数据…",
-  "dashboard.scanning": "正在扫描…",
-  "dashboard.scanLagging": "数据可能会暂时滞后。",
-  "dashboard.viewProgress": "查看进度",
   "dashboard.scan": "扫描",
   "dashboard.startingScan": "正在启动扫描…",
   "dashboard.scanningButton": "扫描中…",
