@@ -15,6 +15,13 @@ export default [
       ".react-router",
       "**/*.yml",
       ".shopify",
+      // 被改名的旧依赖/旧构建残留目录（已在 .gitignore 里，lint 不应扫描；
+      // 曾因忽略清单未同步，扫出约 1270 条压缩产物告警）
+      ".ignored_node_modules",
+      // 临时排查脚本与产物，与 .gitignore 的 _tmp_*.mjs / .tmp-* 保持一致
+      "_tmp_*.mjs",
+      ".tmp-*",
+      "scripts/.tmp-*",
       "!**/.server/**",
       "!**/.client/**",
     ],
