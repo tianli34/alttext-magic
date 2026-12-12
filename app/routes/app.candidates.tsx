@@ -773,18 +773,14 @@ export default function AppCandidatesPage() {
                   </span>
                 </div>
                 <div className={genStyles.toolbarRight}>
-                  <div
+                  <s-button
+                    variant="primary"
+                    accessibilityLabel={processLabel}
+                    {...(canProcess ? {} : { disabled: true })}
                     onClick={canProcess ? handleProcessClick : undefined}
-                    style={{ display: "inline-block", cursor: canProcess ? "pointer" : "default" }}
                   >
-                    <s-button
-                      variant="primary"
-                      accessibilityLabel={processLabel}
-                      {...(canProcess ? {} : { disabled: true })}
-                    >
-                      {processLabel}
-                    </s-button>
-                  </div>
+                    {processLabel}
+                  </s-button>
                 </div>
               </div>
             )}

@@ -30,14 +30,6 @@ export function StatusBadge({ status, label }: StatusBadgeProps) {
   const config = STATUS_CONFIG[status] ?? { label: status, tone: "neutral" as const };
   const displayLabel = label ?? config.label;
 
-  const toneColorMap: Record<string, string> = {
-    info: "var(--p-color-bg-fill-info, #00a3e0)",
-    success: "var(--p-color-bg-fill-success, #2ecc71)",
-    critical: "var(--p-color-bg-fill-critical, #e74c3c)",
-    caution: "var(--p-color-bg-fill-caution, #f1c40f)",
-    neutral: "var(--p-color-bg-surface-secondary, #999)",
-  };
-
   return (
     <s-box
       padding="small"

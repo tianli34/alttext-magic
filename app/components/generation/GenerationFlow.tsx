@@ -240,19 +240,27 @@ function QuickProcessPrepareModal({ error, onCancel }: QuickProcessPrepareModalP
   }
 
   return (
-    <div className={styles.overlay} onClick={onCancel}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+    // role="presentation"：遮罩只是鼠标端「点外部关闭」的便利，不承载交互语义；
+    // 键盘用户经由弹窗内真实的「关闭」按钮退出
+    <div className={styles.overlay} role="presentation" onClick={onCancel}>
+      <div
+        className={styles.modal}
+        role="presentation"
+        onClick={(e) => e.stopPropagation()}
+      >
         <s-stack direction="block" gap="base">
           <s-heading>{t("flow.quickProcess.title")}</s-heading>
           <s-box padding="base" borderRadius="base" background="strong">
             <s-text tone="critical">{error}</s-text>
           </s-box>
           <div className={styles.actions}>
-            <div onClick={onCancel} style={{ display: "inline-block", cursor: "pointer" }}>
-              <s-button variant="secondary" accessibilityLabel={t("common.close")}>
-                {t("common.close")}
-              </s-button>
-            </div>
+            <s-button
+              variant="secondary"
+              accessibilityLabel={t("common.close")}
+              onClick={onCancel}
+            >
+              {t("common.close")}
+            </s-button>
           </div>
         </s-stack>
       </div>
@@ -301,8 +309,13 @@ function ConfirmModal({
   };
 
   return (
-    <div className={styles.overlay} onClick={onCancel}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+    // role="presentation" 同上：遮罩/容器只做点击穿透，键盘用户走「取消」按钮
+    <div className={styles.overlay} role="presentation" onClick={onCancel}>
+      <div
+        className={styles.modal}
+        role="presentation"
+        onClick={(e) => e.stopPropagation()}
+      >
         <s-stack direction="block" gap="base">
           <s-heading>
             {isWritebackOnly
@@ -373,11 +386,13 @@ function ConfirmModal({
                 
                 <s-stack direction="inline" gap="small">
                   {!isMaxPlan && (
-                    <div onClick={handleUpgrade} style={{ cursor: "pointer" }}>
-                      <s-button variant="primary" accessibilityLabel={t("flow.confirm.upgrade")}>
-                        {t("flow.confirm.upgrade")}
-                      </s-button>
-                    </div>
+                    <s-button
+                      variant="primary"
+                      accessibilityLabel={t("flow.confirm.upgrade")}
+                      onClick={handleUpgrade}
+                    >
+                      {t("flow.confirm.upgrade")}
+                    </s-button>
                   )}
                 </s-stack>
                 {!isMaxPlan && (
@@ -398,29 +413,27 @@ function ConfirmModal({
 
           {/* 操作按钮 */}
           <div className={styles.actions}>
-            <div onClick={onCancel} style={{ display: "inline-block", cursor: "pointer" }}>
-              <s-button variant="secondary" accessibilityLabel={t("common.cancel")}>
-                {t("common.cancel")}
-              </s-button>
-            </div>
+            <s-button
+              variant="secondary"
+              accessibilityLabel={t("common.cancel")}
+              onClick={onCancel}
+            >
+              {t("common.cancel")}
+            </s-button>
             {(preflightResult === null || enough) && (
-              <div
-                onClick={onConfirm}
-                style={{ display: "inline-block", cursor: "pointer" }}
-              >
-                <s-button
-                  variant="primary"
-                  accessibilityLabel={
-                    isWritebackOnly
-                      ? t("flow.confirm.actionRetryWriteback")
-                      : t("flow.confirm.actionGenerate")
-                  }
-                >
-                  {isWritebackOnly
+              <s-button
+                variant="primary"
+                accessibilityLabel={
+                  isWritebackOnly
                     ? t("flow.confirm.actionRetryWriteback")
-                    : t("flow.confirm.actionGenerate")}
-                </s-button>
-              </div>
+                    : t("flow.confirm.actionGenerate")
+                }
+                onClick={onConfirm}
+              >
+                {isWritebackOnly
+                  ? t("flow.confirm.actionRetryWriteback")
+                  : t("flow.confirm.actionGenerate")}
+              </s-button>
             )}
           </div>
         </s-stack>
@@ -762,22 +775,20 @@ function SummaryModal({ summary, onClose }: SummaryModalProps) {
 
           {/* 操作按钮 */}
           <div className={styles.actions}>
-            <div
+            <s-button
+              variant="secondary"
+              accessibilityLabel={t("flow.summary.backToCandidates")}
               onClick={onClose}
-              style={{ display: "inline-block", cursor: "pointer" }}
             >
-              <s-button variant="secondary" accessibilityLabel={t("flow.summary.backToCandidates")}>
-                {t("flow.summary.backToCandidates")}
-              </s-button>
-            </div>
-            <div
+              {t("flow.summary.backToCandidates")}
+            </s-button>
+            <s-button
+              variant="primary"
+              accessibilityLabel={t("flow.summary.viewHistory")}
               onClick={handleViewHistory}
-              style={{ display: "inline-block", cursor: "pointer" }}
             >
-              <s-button variant="primary" accessibilityLabel={t("flow.summary.viewHistory")}>
-                {t("flow.summary.viewHistory")}
-              </s-button>
-            </div>
+              {t("flow.summary.viewHistory")}
+            </s-button>
           </div>
         </s-stack>
       </div>

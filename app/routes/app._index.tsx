@@ -111,31 +111,28 @@ export default function AppDashboardPage() {
         <s-section heading={t("dashboard.getStarted")}>
           <s-stack direction="block" gap="base">
             <s-paragraph>{t("dashboard.needNoticeAck")}</s-paragraph>
-            <div
+            <button
+              type="button"
               onClick={() =>
                 navigate({
                   pathname: "/app/onboarding",
                   search: location.search,
                 })
               }
-              style={{ display: "inline-block", cursor: "pointer" }}
+              style={{
+                display: "inline-block",
+                padding: "0.625rem 1rem",
+                border: "none",
+                borderRadius: "0.75rem",
+                background: "var(--p-color-bg-fill-brand)",
+                color: "var(--p-color-text-brand-on-bg-fill)",
+                font: "inherit",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
             >
-              <button
-                type="button"
-                style={{
-                  display: "inline-block",
-                  padding: "0.625rem 1rem",
-                  border: "none",
-                  borderRadius: "0.75rem",
-                  background: "var(--p-color-bg-fill-brand)",
-                  color: "var(--p-color-text-brand-on-bg-fill)",
-                  font: "inherit",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                {t("dashboard.goConfirm")}
-              </button>            </div>
+              {t("dashboard.goConfirm")}
+            </button>
           </s-stack>
         </s-section>
       </s-page>
@@ -406,11 +403,12 @@ function DashboardContent() {
           >
             <s-text tone="critical">{fetchError}</s-text>
           </s-box>
-          <div
-            onClick={() => setRefreshKey((prev) => prev + 1)}
-            style={{ display: "inline-block", cursor: "pointer", marginTop: "0.75rem" }}
-          >
-            <s-button variant="secondary" accessibilityLabel={t("common.retry")}>
+          <div style={{ marginTop: "0.75rem" }}>
+            <s-button
+              variant="secondary"
+              accessibilityLabel={t("common.retry")}
+              onClick={() => setRefreshKey((prev) => prev + 1)}
+            >
               {t("common.retry")}
             </s-button>
           </div>
@@ -428,42 +426,28 @@ function DashboardContent() {
           <s-stack direction="block" gap="large">
             {/* 重新扫描按钮 */}
             <s-stack direction="inline" gap="base">
-              <div
+              <s-button
+                variant="primary"
+                {...(isScanButtonDisabled ? { disabled: true } : {})}
+                accessibilityLabel={t("dashboard.scan")}
                 onClick={isScanButtonDisabled ? undefined : handleRescan}
-                style={{
-                  display: "inline-block",
-                  cursor: isScanButtonDisabled ? "not-allowed" : "pointer",
-                  opacity: isScanButtonDisabled ? 0.6 : 1,
-                }}
               >
-                <s-button
-                  variant="primary"
-                  {...(isScanButtonDisabled ? { disabled: true } : {})}
-                  accessibilityLabel={t("dashboard.scan")}
-                >
-                  {rescanning
-                    ? t("dashboard.startingScan")
-                    : scanInProgress
-                      ? t("dashboard.scanningButton")
-                      : t("dashboard.scan")}
-                </s-button>
-              </div>
-              <div
-                onClick={isQuickProcessDisabled ? undefined : handleQuickProcess}
-                style={{
-                  display: "inline-block",
-                  cursor: isQuickProcessDisabled ? "not-allowed" : "pointer",
-                  opacity: isQuickProcessDisabled ? 0.6 : 1,
-                }}
+                {rescanning
+                  ? t("dashboard.startingScan")
+                  : scanInProgress
+                    ? t("dashboard.scanningButton")
+                    : t("dashboard.scan")}
+              </s-button>
+              <s-button
+                variant="primary"
+                {...(isQuickProcessDisabled ? { disabled: true } : {})}
+                accessibilityLabel={t("dashboard.quickProcessA11y")}
+                onClick={
+                  isQuickProcessDisabled ? undefined : handleQuickProcess
+                }
               >
-                <s-button
-                  variant="primary"
-                  {...(isQuickProcessDisabled ? { disabled: true } : {})}
-                  accessibilityLabel={t("dashboard.quickProcessA11y")}
-                >
-                  {t("dashboard.quickProcess")}
-                </s-button>
-              </div>
+                {t("dashboard.quickProcess")}
+              </s-button>
             </s-stack>
 
             {/* 重新扫描错误 */}
