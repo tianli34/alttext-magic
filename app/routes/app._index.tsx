@@ -2,7 +2,7 @@
  * File: app/routes/app._index.tsx
  * Purpose: Dashboard 首页。
  *          展示仪表盘分组统计卡片、配额摘要占位、发布时间、
- *          扫描状态提示条与重新扫描按钮。
+ *          扫描入口与重新扫描按钮（扫描进度统一由环形图 + 增量反馈卡呈现）。
  */
 import type { LoaderFunctionArgs } from "react-router";
 import { redirect, useLoaderData, useLocation, useNavigate } from "react-router";
@@ -14,7 +14,6 @@ import { getBootstrapData } from "../../server/modules/bootstrap/bootstrap.servi
 import { syncBillingOnAppOpen } from "../../server/modules/billing/sync-on-app-open.server";
 import { ImageStatusRing, type ImageGroupStats } from "../components/dashboard/ImageStatusRing";
 import { QuotaSummary } from "../components/dashboard/QuotaSummary";
-import { ScanProgressFloat } from "../components/dashboard/ScanProgressFloat";
 import { IncrementalScanFeedbackCard } from "../components/dashboard/IncrementalScanFeedback";
 import type { IncrementalScanFeedback } from "../../shared/incremental-scan.types";
 // [TEMP-DEVTOOLS] 临时脚本入口面板：开发构建下常驻，生产构建下仅对白名单店铺渲染
@@ -188,20 +187,13 @@ function DashboardContent() {
   /** 左侧浮层停靠方案：测量左侧留白并计算仪表盘需要让出的宽度，避免重叠 */
   const sidePanelRail = useSidePanelRail(isProgressPanelActive);
 
-  /** 当前浮窗展示的扫描任务 ID（null 时不显示浮窗） */
-  const [floatScanJobId, setFloatScanJobId] = useState<string | null>(null);
-  /** 用户已手动关闭浮窗的扫描任务 ID（避免关闭后被 activeScanJobId 重新拉起） */
-  const [dismissedScanJobId, setDismissedScanJobId] = useState<string | null>(null);
-
   /**
-   * 扫描实时进度（SSE + 状态轮询）的唯一数据源。
+   * 扫描实时进度（SSE + 状态轮询）的唯一数据源，直接挂在页面上。
    *
-   * 浮窗与饼图共用同一份数据：饼图需要在解析阶段就看到「缺 Alt 数 / 图片总数」增长，
-   * 而浮窗可能被用户最小化或关闭，因此这条流挂在页面上，
-   * 扫描任务优先取浮窗正在展示的 job，浮窗关闭后回退到后端报告的运行中 job。
+   * 环形图需要在解析阶段就看到「缺 Alt 数 / 图片总数」增长，因此这条流由页面持有；
+   * 任务 ID 一律取后端报告的运行中 job（页面不再有独立的进度浮窗）。
    */
-  const liveScanJobId =
-    floatScanJobId ?? dashboardData?.activeScanJobId ?? null;
+  const liveScanJobId = dashboardData?.activeScanJobId ?? null;
   const scanLive = useBatchProgress(liveScanJobId, refreshDashboard);
 
   /**
@@ -281,22 +273,7 @@ function DashboardContent() {
   }, [scanInProgress, incrementalSyncing]);
 
   /* ---------------------------------------------------------------- */
-  /*  存在进行中的扫描任务时自动拉起进度浮窗（刷新恢复 / onboarding 跳转）  */
-  /* ---------------------------------------------------------------- */
-  useEffect(() => {
-    const activeId = dashboardData?.activeScanJobId ?? null;
-    if (
-      activeId &&
-      activeId !== floatScanJobId &&
-      activeId !== dismissedScanJobId
-    ) {
-      setFloatScanJobId(activeId);
-    }
-  }, [dashboardData?.activeScanJobId, floatScanJobId, dismissedScanJobId]);
-
-  /* ---------------------------------------------------------------- */
-  /* ---------------------------------------------------------------- */
-  /*  重新扫描 → 提取 scanJobId → 导航到进度页                          */
+  /*  重新扫描 → 提取 scanJobId → 接入实时进度流                        */
   /* ---------------------------------------------------------------- */
   const handleRescan = useCallback(async () => {
     setRescanning(true);
@@ -323,12 +300,9 @@ function DashboardContent() {
 
       const result = await parseJsonResponse<{ scanJobId?: string }>(response);
       if (result.scanJobId) {
-        // 拿到 scanJobId → 展示进度浮窗
-        setDismissedScanJobId(null);
-        setFloatScanJobId(result.scanJobId);
         setRescanning(false);
-        // 立即重拉一次 dashboard：让 isScanning / activeScanJobId 与新任务同步，
-        // 否则页面上的扫描提示条、按钮禁用态都要等扫描终态才更新。
+        // 立即重拉一次 dashboard：让 activeScanJobId 与新任务同步，
+        // 否则环形图的扫描态与按钮禁用态都要等扫描终态才更新。
         refreshDashboard();
 
         // 开发环境：将排查命令写入剪贴板，异常时可直接在终端粘贴运行
@@ -551,23 +525,6 @@ function DashboardContent() {
         </s-section>
       </div>
 
-      {/* 扫描进度浮窗（右下角固定，可最小化）：复用页面级实时进度，不另开 SSE */}
-      {floatScanJobId && (
-        <ScanProgressFloat
-          key={floatScanJobId}
-          live={scanLive}
-          onClose={() => {
-            setDismissedScanJobId(floatScanJobId);
-            setFloatScanJobId(null);
-            // 刷新 dashboard 统计数据
-            setRefreshKey((prev) => prev + 1);
-          }}
-          onRescan={(newScanJobId) => {
-            setDismissedScanJobId(null);
-            setFloatScanJobId(newScanJobId);
-          }}
-        />
-      )}
       <GenerationFlow
         phase={flow.phase}
         preflightResult={flow.preflightResult}
