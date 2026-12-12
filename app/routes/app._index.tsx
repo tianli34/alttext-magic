@@ -174,6 +174,17 @@ function DashboardContent() {
   /** 重新扫描状态 */
   const [rescanning, setRescanning] = useState(false);
   const [rescanError, setRescanError] = useState<string | null>(null);
+  /**
+   * 本页刚提交、dashboard 还没回报的新扫描任务 id。
+   *
+   * 由来（2026-12-12）：点「扫描」后 POST 已经返回了新 jobId，但
+   * `dashboardData.activeScanJobId` 要等这一轮 /api/dashboard 往返（生产可达 1~3s）才更新。
+   * 这段空窗里 `setRescanning(false)` 已生效、`liveScanJobId` 仍指向**上一条已终态的任务**
+   * ⇒ `scanInProgress` 变回 false ⇒ 环形图退回「已发布统计」，出现
+   * 「刻度环（扫描中…）中间跳出上一次扫描结果」。新任务 id 明明已经在手里，
+   * 不该再去等轮询补，直接用它接管这条实时进度流。
+   */
+  const [startedScanJobId, setStartedScanJobId] = useState<string | null>(null);
   const flow = useGenerationFlow();
 
   /** 左侧进度浮层是否可见（启动/生成/写回阶段） */
@@ -189,9 +200,27 @@ function DashboardContent() {
    *
    * 环形图需要在解析阶段就看到「缺 Alt 数 / 图片总数」增长，因此这条流由页面持有；
    * 任务 ID 一律取后端报告的运行中 job（页面不再有独立的进度浮窗）。
+   *
+   * 优先级：本页刚提交的任务 id > dashboard 回报的运行中任务 id。前者是 POST 的直接
+   * 返回值，dashboard 跟上之前就用它，避免「扫描中」空窗里退回上一次的已发布分布。
    */
-  const liveScanJobId = dashboardData?.activeScanJobId ?? null;
+  const liveScanJobId = startedScanJobId ?? dashboardData?.activeScanJobId ?? null;
   const scanLive = useBatchProgress(liveScanJobId, refreshDashboard);
+
+  /**
+   * dashboard 一旦回报了运行中任务 id，就交回它作为唯一来源（它可能已经切到更新的任务）。
+   * 只在「有回报」时放手：扫描刚提交、dashboard 还是旧数据（activeScanJobId 为 null）时，
+   * startedScanJobId 仍在位，扫描态不会中途掉回结果态。
+   */
+  useEffect(() => {
+    if (!startedScanJobId) {
+      return;
+    }
+
+    if ((dashboardData?.activeScanJobId ?? null) !== null) {
+      setStartedScanJobId(null);
+    }
+  }, [dashboardData?.activeScanJobId, startedScanJobId]);
 
   /**
    * 扫描是否进行中（实时扫描流驱动）。
@@ -297,6 +326,9 @@ function DashboardContent() {
 
       const result = await parseJsonResponse<{ scanJobId?: string }>(response);
       if (result.scanJobId) {
+        // 先接管新任务 id，再退出 rescanning：两件事在同一批里生效，
+        // 中间不会出现「rescanning=false 但 liveScanJobId 仍指向上一条已终态任务」的一帧。
+        setStartedScanJobId(result.scanJobId);
         setRescanning(false);
         // 立即重拉一次 dashboard：让 activeScanJobId 与新任务同步，
         // 否则环形图的扫描态与按钮禁用态都要等扫描终态才更新。
