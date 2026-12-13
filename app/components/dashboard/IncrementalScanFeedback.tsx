@@ -27,27 +27,36 @@ interface IncrementalScanFeedbackProps {
 /** 整体状态 → 徽标文案（i18n key）与配色 */
 const PHASE_META: Record<
   IncrementalScanPhase,
-  { labelKey: MessageKey; pillClass: string; dotClass: string }
+  {
+    labelKey: MessageKey;
+    pillClass: string;
+    dotClass: string;
+    accentClass: string;
+  }
 > = {
   SYNCED: {
     labelKey: "incremental.phase.synced",
     pillClass: styles.pillSuccess,
     dotClass: styles.dotSuccess,
+    accentClass: styles.accentSynced,
   },
   SYNCING: {
     labelKey: "incremental.phase.syncing",
     pillClass: styles.pillInfo,
     dotClass: styles.dotInfo,
+    accentClass: styles.accentSyncing,
   },
   PARTIAL_FAILED: {
     labelKey: "incremental.phase.partialFailed",
     pillClass: styles.pillCaution,
     dotClass: styles.dotCaution,
+    accentClass: styles.accentPartialFailed,
   },
   IDLE: {
     labelKey: "incremental.phase.idle",
     pillClass: styles.pillNeutral,
     dotClass: styles.dotNeutral,
+    accentClass: styles.accentIdle,
   },
 };
 
@@ -120,7 +129,7 @@ export function IncrementalScanFeedbackCard({
         : null;
 
   return (
-    <div className={styles.card}>
+    <div className={`${styles.card} ${phaseMeta.accentClass}`}>
       <div className={styles.header}>
         <div className={styles.titleRow}>
           <span

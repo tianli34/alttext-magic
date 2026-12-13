@@ -1,0 +1,586 @@
+/* ============================================================================
+ * DashboardHome.module.css
+ * Purpose: Dashboard 首页（/app）的整体视觉层——设计令牌、Hero 指挥区、
+ *          主按钮体系、信息胶囊、卡片栅格、骨架屏、错误横幅与首次确认卡片。
+ *
+ * 设计语言（2026-12 视觉升级）：
+ * - 品牌色取自商店素材（docs/store-assets/feature-image-1600x900.png）：
+ *   靛蓝 #5b5bf6 → 紫罗兰 #8b5cf6 渐变，仅用于「主行动 / 品牌 / 强调」，
+ *   语义状态色（缺 Alt 琥珀、已有 Alt 绿、装饰性灰）保持原样，不与品牌色混用。
+ * - 表面、文字、边框一律走 --p-color-* Polaris 令牌（带降级色值），
+ *   保证 Admin 明暗主题自动适配；品牌渐变是主题无关的，两个主题下都成立。
+ * - 卡片：白底 + 1px 细边 + 双层极浅阴影，圆角 16px；Hero 圆角 20px 并叠加
+ *   极光渐变（radial-gradient 色斑）与顶部 3px 品牌渐变条。
+ * - 数字统一 tabular-nums，保证滚动/刷新时字宽稳定。
+ * - 动效：入场淡入上移（错峰）、骨架屏微光、扫描胶囊呼吸点、按钮悬停抬升；
+ *   全部受 prefers-reduced-motion 约束。
+ *
+ * 布局约束（不可破坏）：
+ * - .anchor 仅作为 useSidePanelRail 的测量锚点（见 DashboardAnchor.module.css），
+ *   其左边缘与直接子元素（.shell）左边缘必须保持一致，禁止负 margin / 位移。
+ * - .mainGrid 在额度槽缺省（接口异常静默）时通过 :has() 退回单列，
+ *   避免右侧留洞；:has 不可用的老内核退化为两列 + 空洞，可接受。
+ * ========================================================================== */
+
+/* ------------------------------------------------------------------ */
+/*  设计令牌                                                            */
+/* ------------------------------------------------------------------ */
+
+:where(.shell) {
+  /* 品牌 */
+  --ad-accent: #5b5bf6;
+  --ad-accent-strong: #4f46e5;
+  --ad-accent-2: #8b5cf6;
+  --ad-accent-grad: linear-gradient(135deg, #5b5bf6 0%, #8b5cf6 100%);
+  --ad-accent-glow: rgba(91, 91, 246, 0.42);
+
+  /* 圆角 */
+  --ad-radius-card: 16px;
+  --ad-radius-hero: 20px;
+  --ad-radius-control: 10px;
+
+  /* 阴影（浅色主题下可见；深色主题由边框承担轮廓） */
+  --ad-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05);
+  --ad-shadow-card-hover: 0 6px 16px -6px rgba(16, 24, 40, 0.14),
+    0 2px 6px -2px rgba(16, 24, 40, 0.06);
+  --ad-shadow-hero: 0 12px 32px -16px rgba(91, 91, 246, 0.36),
+    0 2px 8px -4px rgba(16, 24, 40, 0.1);
+  --ad-shadow-btn: 0 8px 20px -8px var(--ad-accent-glow);
+
+  /* 节奏 */
+  --ad-gap: 16px;
+}
+
+/* ------------------------------------------------------------------ */
+/*  页面骨架 + 入场动效                                                 */
+/* ------------------------------------------------------------------ */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ad-gap);
+  width: 100%;
+}
+
+/* 入场：淡入 + 轻微上移，错峰出现。元素挂载时才运行，
+   条件块（错误横幅等）出现时也会自然淡入；React 复用 DOM 不会重复触发。 */
+.shell > * {
+  animation: adRise 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.shell > *:nth-child(1) { animation-delay: 0ms; }
+.shell > *:nth-child(2) { animation-delay: 50ms; }
+.shell > *:nth-child(3) { animation-delay: 100ms; }
+.shell > *:nth-child(4) { animation-delay: 150ms; }
+.shell > *:nth-child(5) { animation-delay: 200ms; }
+
+@keyframes adRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Hero 指挥区                                                         */
+/* ------------------------------------------------------------------ */
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 20px 24px;
+  border: 1px solid color-mix(in srgb, var(--ad-accent) 16%, var(--p-color-border-secondary, #e3e4e8));
+  border-radius: var(--ad-radius-hero);
+  background: var(--p-color-bg-surface, #ffffff);
+  box-shadow: var(--ad-shadow-hero);
+  overflow: hidden;
+}
+
+/* 极光色斑：靛蓝 / 紫罗兰 / 青三团光晕，明暗主题下都只是一层淡彩 */
+.heroAura {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(72% 120% at 0% 0%, color-mix(in srgb, var(--ad-accent) 15%, transparent) 0%, transparent 58%),
+    radial-gradient(60% 110% at 100% 100%, color-mix(in srgb, var(--ad-accent-2) 13%, transparent) 0%, transparent 55%),
+    radial-gradient(46% 90% at 96% -10%, color-mix(in srgb, #22d3ee 10%, transparent) 0%, transparent 60%);
+}
+
+/* 顶部 3px 品牌渐变条 */
+.heroTopbar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--ad-accent), var(--ad-accent-2) 55%, #22d3ee);
+}
+
+.heroMain {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: min(100%, 18rem);
+  flex: 1 1 auto;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.brandMark {
+  flex: none;
+  /* 标志自带渐变底板，加一圈柔光让它从底色上浮起 */
+  filter: drop-shadow(0 3px 8px rgba(91, 91, 246, 0.35));
+}
+
+.brandName {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--p-color-text, #202223);
+}
+
+.heroHeadline {
+  margin: 0;
+  max-width: 34em;
+  font-size: clamp(17px, 1.35vw, 21px);
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--p-color-text, #202223);
+}
+
+/* 信息胶囊行 */
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--p-color-border-secondary, #e3e4e8);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1;
+  color: var(--p-color-text-secondary, #6d7175);
+  /* 半透明表面 + 胶囊底下的极光透出，形成轻微玻璃感 */
+  background: color-mix(in srgb, var(--p-color-bg-surface, #ffffff) 72%, transparent);
+  backdrop-filter: blur(8px);
+  white-space: nowrap;
+}
+
+.chip svg {
+  flex: none;
+  opacity: 0.75;
+}
+
+/* 胶囊里的强调值（如相对时间、总计数字） */
+.chipValue {
+  font-weight: 650;
+  color: var(--p-color-text, #202223);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 扫描中胶囊：品牌色描边 + 呼吸圆点 */
+.chipLive {
+  color: var(--ad-accent-strong, #4f46e5);
+  border-color: color-mix(in srgb, var(--ad-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--ad-accent) 9%, var(--p-color-bg-surface, #ffffff));
+}
+
+.chipLiveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ad-accent);
+  animation: adPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes adPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.72); }
+}
+
+/* Hero 右侧行动簇 */
+.heroActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+/* ------------------------------------------------------------------ */
+/*  按钮体系                                                            */
+/* ------------------------------------------------------------------ */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 17px;
+  border-radius: var(--ad-radius-control);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.2s ease,
+    filter 0.2s ease, border-color 0.2s ease;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--p-color-border-focus, #005bd3);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* 主按钮：品牌渐变 + 顶内高光 + 投影光晕 */
+.btnPrimary {
+  border: 1px solid color-mix(in srgb, #ffffff 22%, transparent);
+  background: var(--ad-accent-grad);
+  color: #ffffff;
+  box-shadow: var(--ad-shadow-btn), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.btnPrimary:hover:not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px -8px var(--ad-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.btnPrimary:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.btnPrimary:disabled {
+  filter: saturate(0.45) brightness(1.02);
+  opacity: 0.58;
+  box-shadow: none;
+}
+
+/* 次按钮：表面 + 细边 + 极浅投影 */
+.btnSecondary {
+  border: 1px solid var(--p-color-border, #8a8a8a);
+  background: var(--p-color-bg-surface, #ffffff);
+  color: var(--p-color-text, #202223);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+
+.btnSecondary:hover:not(:disabled) {
+  background: var(--p-color-bg-surface-secondary, #f6f6f7);
+  border-color: var(--p-color-border-emphasis, #8a8a8a);
+  transform: translateY(-1px);
+}
+
+.btnSecondary:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.btnSecondary:disabled {
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+/* 按钮内加载转轮 */
+.btnSpinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: adSpin 0.7s linear infinite;
+}
+
+.btnPrimary .btnSpinner {
+  border-color: rgba(255, 255, 255, 0.32);
+  border-top-color: #ffffff;
+}
+
+@keyframes adSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* ------------------------------------------------------------------ */
+/*  卡片 + 栅格                                                         */
+/* ------------------------------------------------------------------ */
+
+.card {
+  background: var(--p-color-bg-surface, #ffffff);
+  border: 1px solid var(--p-color-border-secondary, #e3e4e8);
+  border-radius: var(--ad-radius-card);
+  box-shadow: var(--ad-shadow-card);
+}
+
+/* 悬停抬升只在真正支持 hover 的设备上启用，触屏不残留 */
+@media (hover: hover) {
+  .lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--ad-shadow-card-hover);
+  }
+}
+
+.lift {
+  transition: transform 0.18s ease, box-shadow 0.22s ease;
+}
+
+/* 主栅格：环形图卡（弹性） + 额度槽（固定列）。
+   额度槽在接口异常时整体不渲染（沿用静默策略），此时退回单列避免右侧留洞。 */
+.mainGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(264px, 316px);
+  gap: var(--ad-gap);
+  align-items: start;
+}
+
+.mainGrid:not(:has([data-quota-slot])) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 900px) {
+  .mainGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  骨架屏                                                              */
+/* ------------------------------------------------------------------ */
+
+.skeletonBlock {
+  border-radius: var(--ad-radius-card);
+  /* 内描边让骨架块读起来像「还没上色的卡片」，而不是空洞 */
+  box-shadow: inset 0 0 0 1px var(--p-color-border-secondary, #e3e4e8);
+  background: linear-gradient(
+    90deg,
+    var(--p-color-bg-surface-secondary, #f1f2f3) 0%,
+    color-mix(in srgb, var(--p-color-bg-surface-secondary, #f1f2f3) 45%, var(--p-color-bg-surface, #ffffff)) 50%,
+    var(--p-color-bg-surface-secondary, #f1f2f3) 100%
+  );
+  background-size: 200% 100%;
+  animation: adShimmer 1.4s ease-in-out infinite;
+}
+
+.skeletonHero {
+  height: 158px;
+  border-radius: var(--ad-radius-hero);
+}
+
+.skeletonPanel {
+  min-height: 320px;
+}
+
+.skeletonQuota {
+  min-height: 176px;
+}
+
+@keyframes adShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* 仅供读屏播报的可视隐藏文本 */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ */
+/*  加载失败横幅                                                        */
+/* ------------------------------------------------------------------ */
+
+.errorBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px 18px;
+  border: 1px solid var(--p-color-border-critical, #eb9082);
+  border-radius: 14px;
+  background: var(--p-color-bg-fill-critical-secondary, #fff4f4);
+}
+
+.errorBannerIcon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--p-color-text-critical, #d72c0d);
+}
+
+.errorBannerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.errorBannerTitle {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--p-color-text-critical, #d72c0d);
+}
+
+.errorMessage {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--p-color-text, #202223);
+  word-break: break-word;
+}
+
+.errorBannerActions {
+  margin-left: auto;
+  align-self: center;
+  flex: none;
+}
+
+.btnSmall {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
+/* ------------------------------------------------------------------ */
+/*  首次扫描确认卡片（needsNoticeAck 分支）                              */
+/* ------------------------------------------------------------------ */
+
+.noticeWrap {
+  display: flex;
+  justify-content: center;
+  padding: clamp(12px, 5vh, 56px) 0;
+}
+
+.noticeCard {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(100%, 30rem);
+  padding: 40px 36px 36px;
+  text-align: center;
+  border: 1px solid color-mix(in srgb, var(--ad-accent) 16%, var(--p-color-border-secondary, #e3e4e8));
+  border-radius: var(--ad-radius-hero);
+  background: var(--p-color-bg-surface, #ffffff);
+  box-shadow: var(--ad-shadow-hero);
+  overflow: hidden;
+}
+
+.noticeCard .heroAura {
+  z-index: -1;
+}
+
+.noticeCard .heroTopbar {
+  z-index: -1;
+}
+
+.noticeMark {
+  filter: drop-shadow(0 6px 16px rgba(91, 91, 246, 0.35));
+}
+
+.noticeTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--ad-accent-strong, #4f46e5);
+}
+
+.noticeHeadline {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  color: var(--p-color-text, #202223);
+}
+
+.noticeHint {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+.noticeCard .btn {
+  margin-top: 6px;
+}
+
+/* ------------------------------------------------------------------ */
+/*  响应式                                                              */
+/* ------------------------------------------------------------------ */
+
+@media (max-width: 640px) {
+  .hero {
+    padding: 18px;
+    gap: 14px;
+  }
+
+  .heroActions {
+    width: 100%;
+  }
+
+  .heroActions .btn {
+    flex: 1 1 auto;
+  }
+
+  .noticeCard {
+    padding: 32px 22px 28px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  动效降级                                                            */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .shell > *,
+  .skeletonBlock,
+  .chipLiveDot,
+  .btnSpinner {
+    animation: none;
+  }
+
+  .shell > * {
+    opacity: 1;
+    transform: none;
+  }
+
+  .btn,
+  .lift {
+    transition: none;
+  }
+}

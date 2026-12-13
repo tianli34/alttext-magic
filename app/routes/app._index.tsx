@@ -12,9 +12,21 @@ import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { getBootstrapData } from "../../server/modules/bootstrap/bootstrap.service";
 import { syncBillingOnAppOpen } from "../../server/modules/billing/sync-on-app-open.server";
-import { ImageStatusRing, type ImageGroupStats } from "../components/dashboard/ImageStatusRing";
+import {
+  ImageStatusRing,
+  computeStatusTotals,
+  type ImageGroupStats,
+} from "../components/dashboard/ImageStatusRing";
 import { QuotaSummary } from "../components/dashboard/QuotaSummary";
 import { IncrementalScanFeedbackCard } from "../components/dashboard/IncrementalScanFeedback";
+import { BrandMark } from "../components/dashboard/BrandMark";
+import {
+  AlertIcon,
+  ClockIcon,
+  ImagesIcon,
+  ScanRadarIcon,
+  SparklesIcon,
+} from "../components/dashboard/icons";
 import type { IncrementalScanFeedback } from "../../shared/incremental-scan.types";
 // [TEMP-DEVTOOLS] 临时脚本入口面板：开发构建下常驻，生产构建下仅对白名单店铺渲染
 import { ClearMediaAltPanel } from "../components/dashboard/ClearMediaAltPanel";
@@ -23,12 +35,14 @@ import { GenerationFlow } from "../components/generation/GenerationFlow";
 import { useGenerationFlow } from "../hooks/useGenerationFlow";
 import { useBatchProgress } from "../hooks/useBatchProgress";
 import { useSidePanelRail } from "../hooks/useSidePanelRail";
-import { formatRelativeTime } from "../lib/format";
+import { formatNumber, formatRelativeTime } from "../lib/format";
 import { useTimezone } from "../lib/timezone";
 import { useLocale, useT } from "../i18n/provider";
 import { DEFAULT_SCOPE_FLAG_STATE } from "../lib/scope-utils";
 import { extractResponseError, parseJsonResponse } from "../lib/http-error";
-import styles from "../components/dashboard/DashboardAnchor.module.css";
+// 测量锚点样式独立成文件（useSidePanelRail 依赖其几何约定，见文件头注释）
+import anchorStyles from "../components/dashboard/DashboardAnchor.module.css";
+import styles from "../components/dashboard/DashboardHome.module.css";
 
 /* ------------------------------------------------------------------ */
 /*  类型定义                                                           */
@@ -108,32 +122,34 @@ export default function AppDashboardPage() {
   if (data.needsNoticeAck) {
     return (
       <s-page heading={t("dashboard.firstScanTitle")}>
-        <s-section heading={t("dashboard.getStarted")}>
-          <s-stack direction="block" gap="base">
-            <s-paragraph>{t("dashboard.needNoticeAck")}</s-paragraph>
-            <button
-              type="button"
-              onClick={() =>
-                navigate({
-                  pathname: "/app/onboarding",
-                  search: location.search,
-                })
-              }
-              style={{
-                display: "inline-block",
-                padding: "0.625rem 1rem",
-                border: "none",
-                borderRadius: "0.75rem",
-                background: "var(--p-color-bg-fill-brand)",
-                color: "var(--p-color-text-brand-on-bg-fill)",
-                font: "inherit",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {t("dashboard.goConfirm")}
-            </button>
-          </s-stack>
+        <s-section>
+          {/* shell 提供 --ad-* 设计令牌与入场动效，notice 卡的渐变/描边依赖它 */}
+          <div className={styles.shell}>
+            <div className={styles.noticeWrap}>
+              <div className={styles.noticeCard}>
+                {/* 装饰层：与 Hero 同源的极光与顶部渐变条 */}
+                <span className={styles.heroAura} aria-hidden="true" />
+                <span className={styles.heroTopbar} aria-hidden="true" />
+                <BrandMark size={44} className={styles.noticeMark} />
+                <p className={styles.noticeTitle}>{t("dashboard.getStarted")}</p>
+                <p className={styles.noticeHeadline}>
+                  {t("dashboard.needNoticeAck")}
+                </p>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  onClick={() =>
+                    navigate({
+                      pathname: "/app/onboarding",
+                      search: location.search,
+                    })
+                  }
+                >
+                  {t("dashboard.goConfirm")}
+                </button>
+              </div>
+            </div>
+          </div>
         </s-section>
       </s-page>
     );
@@ -403,21 +419,20 @@ function DashboardContent() {
   const isScanButtonDisabled = scanInProgress;
   const isQuickProcessDisabled = scanInProgress || flow.phase !== "IDLE";
 
-  // 加载中骨架屏
+  // 加载中骨架屏：形状与首帧布局（Hero + 主栅格两列）一一对应，
+  // 数据到达后原位填充，不产生回流；读屏由 role=status 播报 loading 文案
   if (loading && !dashboardData) {
     return (
       <s-page heading={t("dashboard.title")}>
-        <s-section heading={t("nav.dashboard")}>
-          <s-stack direction="block" gap="base">
-            <s-box
-              padding="base"
-              borderRadius="base"
-              background="subdued"
-              borderWidth="base"
-            >
-              <s-text tone="neutral">{t("dashboard.loading")}</s-text>
-            </s-box>
-          </s-stack>
+        <s-section>
+          <div className={styles.shell} role="status">
+            <span className={styles.srOnly}>{t("dashboard.loading")}</span>
+            <div className={`${styles.skeletonBlock} ${styles.skeletonHero}`} />
+            <div className={styles.mainGrid}>
+              <div className={`${styles.skeletonBlock} ${styles.skeletonPanel}`} />
+              <div className={`${styles.skeletonBlock} ${styles.skeletonQuota}`} />
+            </div>
+          </div>
         </s-section>
       </s-page>
     );
@@ -427,70 +442,140 @@ function DashboardContent() {
   if (fetchError && !dashboardData) {
     return (
       <s-page heading={t("dashboard.title")}>
-        <s-section heading={t("nav.dashboard")}>
-          <s-box
-            padding="base"
-            borderRadius="base"
-            background="strong"
-          >
-            <s-text tone="critical">{fetchError}</s-text>
-          </s-box>
-          <div style={{ marginTop: "0.75rem" }}>
-            <s-button
-              variant="secondary"
-              accessibilityLabel={t("common.retry")}
-              onClick={() => setRefreshKey((prev) => prev + 1)}
-            >
-              {t("common.retry")}
-            </s-button>
+        <s-section>
+          <div className={styles.shell}>
+            <div className={styles.errorBanner} role="alert">
+              <AlertIcon size={17} className={styles.errorBannerIcon} />
+              <div className={styles.errorBannerBody}>
+                <span className={styles.errorBannerTitle}>
+                  {t("dashboard.errorTitle")}
+                </span>
+                <p className={styles.errorMessage}>{fetchError}</p>
+              </div>
+              <div className={styles.errorBannerActions}>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnSecondary} ${styles.btnSmall}`}
+                  onClick={() => setRefreshKey((prev) => prev + 1)}
+                >
+                  {t("common.retry")}
+                </button>
+              </div>
+            </div>
           </div>
         </s-section>
       </s-page>
     );
   }
 
+  // Hero「总计」胶囊与环形图共用同一汇总口径（computeStatusTotals）；
+  // rescanning / 扫描占位态下实时数据置 null → 汇总为 0 → 胶囊隐藏，
+  // 遵守「占位态不显示任何数字」的既有规则
+  const liveScanStats = rescanning
+    ? null
+    : {
+        missingAlt: scanLive.missingAltImages,
+        hasAlt: scanLive.hasAltImages,
+        decorative: scanLive.decorativeImages,
+        totalImages: scanLive.scannedImages,
+      };
+  const heroTotal = computeStatusTotals(
+    groups,
+    scanInProgress,
+    liveScanStats,
+  ).total;
+
   return (
     <s-page heading={t("dashboard.title")}>
       {/* 测量锚点：撑满仪表盘内容宽度，供浮层计算左侧可用留白；
           仪表盘内容本身不施加让位，左边缘始终保持原位 */}
-      <div ref={sidePanelRail.anchorRef} className={styles.anchor}>
-        <s-section heading={t("nav.dashboard")}>
-          <s-stack direction="block" gap="large">
-            {/* 重新扫描按钮 */}
-            <s-stack direction="inline" gap="base">
-              <s-button
-                variant="primary"
-                {...(isScanButtonDisabled ? { disabled: true } : {})}
-                accessibilityLabel={t("dashboard.scan")}
-                onClick={isScanButtonDisabled ? undefined : handleRescan}
-              >
-                {rescanning
-                  ? t("dashboard.startingScan")
-                  : scanInProgress
-                    ? t("dashboard.scanningButton")
-                    : t("dashboard.scan")}
-              </s-button>
-              <s-button
-                variant="primary"
-                {...(isQuickProcessDisabled ? { disabled: true } : {})}
-                accessibilityLabel={t("dashboard.quickProcessA11y")}
-                onClick={
-                  isQuickProcessDisabled ? undefined : handleQuickProcess
-                }
-              >
-                {t("dashboard.quickProcess")}
-              </s-button>
-            </s-stack>
+      <div ref={sidePanelRail.anchorRef} className={anchorStyles.anchor}>
+        <s-section>
+          <div className={styles.shell}>
+            {/* Hero 指挥区：品牌行 + 动态状态标题 + 信息胶囊 + 行动簇 */}
+            <header className={styles.hero}>
+              <span className={styles.heroAura} aria-hidden="true" />
+              <span className={styles.heroTopbar} aria-hidden="true" />
+              <div className={styles.heroMain}>
+                <div className={styles.brandRow}>
+                  <BrandMark size={26} className={styles.brandMark} />
+                  <span className={styles.brandName}>
+                    {t("dashboard.hero.brand")}
+                  </span>
+                </div>
+                <p className={styles.heroHeadline}>
+                  {scanInProgress
+                    ? t("dashboard.hero.headlineScanning")
+                    : t("dashboard.hero.headlineIdle")}
+                </p>
+                <div className={styles.chipRow}>
+                  <span className={styles.chip}>
+                    <ClockIcon size={14} />
+                    {t("dashboard.lastFullScan")}
+                    <strong className={styles.chipValue}>
+                      {formatRelativeTime(lastPublishedAt, timezone, locale)}
+                    </strong>
+                  </span>
+                  {heroTotal > 0 && (
+                    <span className={styles.chip}>
+                      <ImagesIcon size={14} />
+                      {t("dashboard.hero.totalChip", {
+                        count: formatNumber(heroTotal, locale),
+                      })}
+                    </span>
+                  )}
+                  {scanInProgress && (
+                    <span className={`${styles.chip} ${styles.chipLive}`}>
+                      <span className={styles.chipLiveDot} aria-hidden="true" />
+                      {t("dashboard.status.scanning")}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* 行动簇：扫描（次） + 一键处理（主）；文案与禁用条件保持原逻辑 */}
+              <div className={styles.heroActions}>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnSecondary}`}
+                  disabled={isScanButtonDisabled}
+                  aria-label={t("dashboard.scan")}
+                  onClick={isScanButtonDisabled ? undefined : handleRescan}
+                >
+                  {rescanning || scanInProgress ? (
+                    <span className={styles.btnSpinner} aria-hidden="true" />
+                  ) : (
+                    <ScanRadarIcon size={16} />
+                  )}
+                  {rescanning
+                    ? t("dashboard.startingScan")
+                    : scanInProgress
+                      ? t("dashboard.scanningButton")
+                      : t("dashboard.scan")}
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.btnPrimary}`}
+                  disabled={isQuickProcessDisabled}
+                  aria-label={t("dashboard.quickProcessA11y")}
+                  onClick={
+                    isQuickProcessDisabled ? undefined : handleQuickProcess
+                  }
+                >
+                  <SparklesIcon size={16} />
+                  {t("dashboard.quickProcess")}
+                </button>
+              </div>
+            </header>
 
             {/* 重新扫描错误 */}
             {rescanError && (
-              <s-box
-                padding="small"
-                borderRadius="base"
-                background="strong"
-              >
-                <s-text tone="critical">{rescanError}</s-text>
-              </s-box>
+              <div className={styles.errorBanner} role="alert">
+                <AlertIcon size={17} className={styles.errorBannerIcon} />
+                <div className={styles.errorBannerBody}>
+                  <p className={styles.errorMessage}>{rescanError}</p>
+                </div>
+              </div>
             )}
 
             {/* 增量扫描状态反馈（未启用增量扫描时组件自行返回 null） */}
@@ -500,44 +585,24 @@ function DashboardContent() {
               />
             )}
 
-            {/* 上次发布时间 */}
-            <s-stack direction="inline" gap="small">
-              <s-text tone="neutral">{t("dashboard.lastFullScan")}</s-text>
-              <s-text>
-                {formatRelativeTime(lastPublishedAt, timezone, locale)}
-              </s-text>
-            </s-stack>
-
-            {/* 图片状态：统一为环形图，扫描中即可给出「缺 Alt / 有 Alt / 装饰性」三段
-                （解析阶段每批 staging 行同时带 alt 文本与装饰标记，三类同步增长），
-                扫描结束后同一位置改用已发布统计。
-                点击扫描到 dashboard 轮询刷新之间（rescanning）也先进入扫描态，
-                避免出现「浮窗已在跑、环上还是旧分布」的错位 */}
-            <ImageStatusRing
-              groups={groups}
-              isScanning={scanInProgress}
-              // 点击扫描到新任务建立之间（rescanning）仍持有上一个任务的实时进度，
-              // 传 null 让环立刻进入「扫描中」占位，避免闪一下上一次的分布
-              liveScan={
-                rescanning
-                  ? null
-                  : {
-                      missingAlt: scanLive.missingAltImages,
-                      hasAlt: scanLive.hasAltImages,
-                      decorative: scanLive.decorativeImages,
-                      totalImages: scanLive.scannedImages,
-                    }
-              }
-            />
-
-            {/* 当前额度卡片 */}
-            <QuotaSummary />
+            {/* 主栅格：图片状态环形图 + 额度卡。
+                额度接口异常时 QuotaSummary 静默缺席，栅格由 :has() 退回单列。
+                环形图三态（占位 / 实时 / 已发布）与原逻辑一致：
+                rescanning 时实时数据置 null → 立即进入占位态，避免闪旧分布 */}
+            <div className={styles.mainGrid}>
+              <ImageStatusRing
+                groups={groups}
+                isScanning={scanInProgress}
+                liveScan={liveScanStats}
+              />
+              <QuotaSummary />
+            </div>
 
             {/* [TEMP-DEVTOOLS] 临时脚本入口：开发构建常驻，生产仅白名单店铺渲染 */}
             {(import.meta.env.DEV || devToolsEnabled) && (
               <ClearMediaAltPanel onFinished={refreshDashboard} />
             )}
-          </s-stack>
+          </div>
         </s-section>
       </div>
 

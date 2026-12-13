@@ -56,11 +56,19 @@ export const zhCN = {
   "dashboard.quickProcessA11y": "一键处理待生成和待写回图片",
   "dashboard.nothingToProcess": "当前没有待生成或待写回的图片",
   "dashboard.quickProcessFailed": "一键处理失败，请稍后重试",
-  "dashboard.lastFullScan": "上次全量扫描：",
+  "dashboard.lastFullScan": "上次全量扫描",
   "dashboard.firstScanTitle": "首次扫描",
   "dashboard.getStarted": "开始使用",
   "dashboard.needNoticeAck": "请先完成首次扫描说明确认。",
   "dashboard.goConfirm": "前往确认",
+  /* 首页头部（Hero）：品牌行 + 动态状态标题 + 信息胶囊 */
+  "dashboard.hero.brand": "AltText Magic",
+  "dashboard.hero.headlineIdle": "AI 撰写 Alt 文本，确认后自动写回店铺",
+  "dashboard.hero.headlineScanning": "正在扫描店铺图片，统计实时更新",
+  "dashboard.hero.totalChip": "总计 {count} 张",
+  "dashboard.status.scanning": "扫描进行中",
+  /* 加载失败卡片 */
+  "dashboard.errorTitle": "仪表盘加载失败",
 
   /* ---------------- Dashboard：图片状态环形图 ---------------- */
   "pie.title": "图片状态分布",
@@ -83,9 +91,13 @@ export const zhCN = {
   "pie.scan.placeholderTitle": "扫描中…",
   "pie.scan.placeholderHint": "四类分组待生成",
   "pie.scan.placeholderSideHint": "首批统计到达后自动更新",
+  /* 结果态：环右下方的「按来源」明细列 */
+  "pie.bySource": "按来源",
+  "pie.bySourceHint": "缺 Alt / 总计",
 
   /* ---------------- Dashboard：额度摘要 ---------------- */
-  "quota.current": "当前额度：",
+  "quota.current": "剩余额度",
+  "quota.meterCaption": "本期包含额度 {remaining} / {granted}",
   "quota.details": "计费详情",
 
   /* ---------------- Dashboard：增量扫描反馈 ---------------- */

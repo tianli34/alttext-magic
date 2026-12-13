@@ -1,0 +1,142 @@
+/* ============================================================================
+ * QuotaSummary.module.css
+ * Purpose: 额度卡片（主栅格右列）的视觉层。
+ *
+ * .slot 带 data-quota-slot 属性（路由 JSX 上挂载），DashboardHome 的
+ * .mainGrid 依赖它判断「额度槽是否在场」以决定单列 / 两列；
+ * 属性名是契约，不可随意更名。min-height 与骨架占位等高，状态切换不回流。
+ * ========================================================================== */
+
+.slot {
+  composes: card from "./DashboardHome.module.css";
+  composes: lift from "./DashboardHome.module.css";
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 176px;
+  padding: 18px 20px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: #5b5bf6;
+  background: color-mix(in srgb, #5b5bf6 10%, transparent);
+}
+
+.label {
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+/* 额度大数字：等宽数字 + 收紧字距，滚动刷新时字宽稳定 */
+.value {
+  font-size: 2rem;
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-color-text, #202223);
+}
+
+/* 本期份额条 */
+.meter {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--p-color-bg-surface-secondary, #f1f2f3);
+  overflow: hidden;
+}
+
+.meterFill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #5b5bf6, #8b5cf6);
+  transition: width 0.5s ease;
+}
+
+.meterCaption {
+  margin: -2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+/* 计费入口：卡片底部对齐，形成稳定的视觉收尾 */
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-decoration: none;
+  color: #4f46e5;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--p-color-border-focus, #005bd3);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---- 加载骨架（与真实内容同高） ---- */
+.skeletonLine {
+  border-radius: 8px;
+  background: linear-gradient(
+    90deg,
+    var(--p-color-bg-surface-secondary, #f1f2f3) 0%,
+    color-mix(
+      in srgb,
+      var(--p-color-bg-surface-secondary, #f1f2f3) 45%,
+      var(--p-color-bg-surface, #ffffff)
+    ) 50%,
+    var(--p-color-bg-surface-secondary, #f1f2f3) 100%
+  );
+  background-size: 200% 100%;
+  animation: quotaShimmer 1.4s ease-in-out infinite;
+}
+
+.skeletonLabel {
+  width: 40%;
+  height: 14px;
+}
+
+.skeletonValue {
+  width: 62%;
+  height: 34px;
+}
+
+.skeletonMeter {
+  width: 100%;
+  height: 6px;
+}
+
+@keyframes quotaShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonLine,
+  .meterFill {
+    animation: none;
+    transition: none;
+  }
+}
