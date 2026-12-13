@@ -91,9 +91,6 @@ export const zhCN = {
   "pie.scan.placeholderTitle": "扫描中…",
   "pie.scan.placeholderHint": "四类分组待生成",
   "pie.scan.placeholderSideHint": "首批统计到达后自动更新",
-  /* 结果态：环右下方的「按来源」明细列 */
-  "pie.bySource": "按来源",
-  "pie.bySourceHint": "缺 Alt / 总计",
 
   /* ---------------- Dashboard：额度摘要 ---------------- */
   "quota.current": "剩余额度",

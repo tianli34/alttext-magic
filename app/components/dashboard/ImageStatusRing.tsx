@@ -69,17 +69,6 @@ const STATUS_META = [
 
 type StatusKey = (typeof STATUS_META)[number]["key"];
 
-/**
- * 分组 → 文案 key 的映射（复用设置页的扫描范围文案，保持同一来源同一叫法）。
- * 未登记的 groupType 直接回落显示原始值，不吞数据。
- */
-const GROUP_LABEL_KEYS: Partial<Record<string, MessageKey>> = {
-  PRODUCT_MEDIA: "settings.scope.PRODUCT_MEDIA",
-  FILES: "settings.scope.FILES",
-  COLLECTION_IMAGE: "settings.scope.COLLECTION_IMAGE",
-  ARTICLE_IMAGE: "settings.scope.ARTICLE_IMAGE",
-};
-
 /** 缺 Alt 的扇段颜色（与 STATUS_META 第一项一致：扫描态与结果态同一段同一色） */
 const MISSING_ALT_COLOR = STATUS_META[0].color;
 
@@ -506,36 +495,6 @@ export function ImageStatusRing({
           </div>
         }
       />
-
-      {/* 按来源明细：卡片底部横向条带（仅结果态——扫描期实时计数没有分组维度）。
-          数字口径 = 该分组缺 Alt / 该分组总计，与环形图同源 */}
-      {!isScanning && groups.length > 0 && (
-        <div className={styles.sourceBlock}>
-          <div className={styles.sourceHead}>
-            <span className={styles.sourceTitle}>{t("pie.bySource")}</span>
-            <span className={styles.sourceHint}>{t("pie.bySourceHint")}</span>
-          </div>
-          <div className={styles.sourceGrid}>
-            {groups.map((group) => {
-              const labelKey = GROUP_LABEL_KEYS[group.groupType];
-              return (
-                <div key={group.groupType} className={styles.sourceRow}>
-                  <span className={styles.sourceLabel}>
-                    {labelKey ? t(labelKey) : group.groupType}
-                  </span>
-                  <span className={styles.sourceValue}>
-                    <strong>{formatNumber(group.unprocessed, locale)}</strong>
-                    <span className={styles.sourceTotal}>
-                      {" / "}
-                      {formatNumber(group.total, locale)}
-                    </span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </section>
   );
 }
