@@ -1,17 +1,343 @@
-/**
- * File: app/components/dashboard/ImageStatusRing.module.css
- * Purpose: 无数据期间「扫描中」刻度环的旋转动画。
+/* ============================================================================
+ * ImageStatusRing.module.css
+ * Purpose: 图片状态环形图卡片的视觉层——面板、环心排版、图例行（含份额条）、
+ *          扫描 LIVE 徽标、空态与占位刻度环动画。
  *
- * 36 段沿圆周均匀分布的环，整体旋转在视觉上是静止的（圆周对称）——
- * 必须叠加逐段透明度阶梯，旋转才看得出来，那就是「还在跑」的唯一信号。
- * 透明度从 0.15 线性升到 0.75，首尾相接形成的跳变正好是拖尾的头部。
- */
+ * 设计令牌（--ad-*）由 DashboardHome 的 .shell 提供；表面/文字/边框走
+ * --p-color-* Polaris 令牌（带降级色值），明暗主题自适应。
+ * 扇段辉光用 color-mix(in srgb, var(--seg-color) …)，--seg-color 由 TSX
+ * 逐段内联注入，三种状态共用同一套着色逻辑。
+ * ========================================================================== */
 
+/* ---- 面板（复用 DashboardHome 的 .card / .lift 基础样式） ---- */
+.panel {
+  composes: card from "./DashboardHome.module.css";
+  composes: lift from "./DashboardHome.module.css";
+  padding: 20px 22px 22px;
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  color: var(--p-color-text, #202223);
+}
+
+/* 扫描中 LIVE 徽标：品牌色淡染 + 呼吸圆点 */
+.liveTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, #5b5bf6 30%, transparent);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1;
+  color: #4f46e5;
+  background: color-mix(in srgb, #5b5bf6 8%, transparent);
+}
+
+.liveTagDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #5b5bf6;
+  animation: ringPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes ringPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.7); }
+}
+
+/* ---- 环 + 说明栏统一布局 ---- */
+.ringRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.75rem;
+}
+
+.ringWrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* 外缘发丝线 */
+.ringHalo {
+  stroke: var(--p-color-border-secondary, #e3e4e8);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+/* 扇段：柔和同色辉光，让环从卡片上「浮」起来 */
+.segment {
+  filter: drop-shadow(
+    0 1.5px 5px color-mix(in srgb, var(--seg-color, #5b5bf6) 36%, transparent)
+  );
+}
+
+/* ---- 环心排版 ---- */
+.center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  /* 与环带同厚的内边距，保证文字不会压到扇段上 */
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.centerLabel {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+.centerValue {
+  font-size: 2rem;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.centerSub {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+/* 占位态环心（无数字） */
+.phTitle {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--p-color-text, #202223);
+}
+
+.phHint {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+.sideHint {
+  margin: 0;
+  max-width: 14rem;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+/* ---- 图例 ---- */
+.legend {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: min(100%, 16rem);
+}
+
+.legendRow {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  column-gap: 9px;
+  row-gap: 7px;
+}
+
+.legendDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.legendLabel {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--p-color-text, #202223);
+}
+
+.legendValue {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--p-color-text, #202223);
+}
+
+/* 份额条：与环上弧长同源，轨道中性、填充同色 */
+.legendBar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--p-color-bg-surface-secondary, #f1f2f3);
+  overflow: hidden;
+}
+
+.legendBarFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 600ms ease;
+}
+
+.legendFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+  padding-top: 11px;
+  border-top: 1px solid var(--p-color-border-secondary, #e3e4e8);
+}
+
+.legendTotalLabel {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+.legendTotalValue {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-color-text, #202223);
+}
+
+.legendHint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+/* ---- 按来源明细（结果态，卡片底部横向条带） ---- */
+.sourceBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--p-color-border-secondary, #e3e4e8);
+}
+
+.sourceHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sourceTitle {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+.sourceHint {
+  font-size: 11px;
+  color: var(--p-color-text-secondary, #6d7175);
+  opacity: 0.85;
+}
+
+/* 条带按分组数自适应列数（带配额列时面板内容宽 ≈618px，4 个来源需 4×136+3×16 ≤ 592 才不折行） */
+.sourceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 8px 16px;
+}
+
+.sourceRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.sourceLabel {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--p-color-text, #202223);
+}
+
+.sourceValue {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--p-color-text, #202223);
+}
+
+.sourceValue strong {
+  font-weight: 700;
+}
+
+.sourceTotal {
+  font-weight: 500;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+/* ---- 空态 ---- */
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 34px 16px 30px;
+  text-align: center;
+}
+
+.emptyIcon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  color: #5b5bf6;
+  background: color-mix(in srgb, #5b5bf6 10%, transparent);
+}
+
+.emptyText {
+  margin: 0;
+  max-width: 34em;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--p-color-text-secondary, #6d7175);
+}
+
+/* ---- 占位刻度环 ---- */
 .placeholderRing {
   /* SVG 元素以 viewBox 坐标为 transform 参考系，110 即环心（RING_SIZE / 2） */
   transform-box: view-box;
   transform-origin: 110px 110px;
   animation: ringSpin 1.5s linear infinite;
+}
+
+/* 刻度着色：品牌靛蓝淡染，透明度阶梯负责拖尾层次 */
+.tick {
+  fill: color-mix(in srgb, #5b5bf6 62%, var(--p-color-bg-fill-secondary, #e3e4e8));
 }
 
 @keyframes ringSpin {
@@ -25,7 +351,12 @@
 
 /* 尊重系统「减少动态效果」：停转，保留可读的静态刻度 */
 @media (prefers-reduced-motion: reduce) {
-  .placeholderRing {
+  .placeholderRing,
+  .liveTagDot {
     animation: none;
+  }
+
+  .legendBarFill {
+    transition: none;
   }
 }

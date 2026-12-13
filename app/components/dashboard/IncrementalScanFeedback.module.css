@@ -4,11 +4,31 @@
  */
 
 .card {
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--p-color-border, #8a8a8a);
-  border-radius: var(--p-border-radius-300, 12px);
+  padding: 14px 18px 15px;
+  border: 1px solid var(--p-color-border-secondary, #e3e4e8);
+  /* 左侧 3px 状态色条由 .accent* 按相位着色 */
+  border-left: 3px solid transparent;
+  border-radius: 14px;
   background: var(--p-color-bg-surface, #ffffff);
   color: var(--p-color-text, #202223);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+/* 相位色条：与徽标同色系，扫一眼即可识别状态 */
+.accentSynced {
+  border-left-color: var(--p-color-text-success, #29845a);
+}
+
+.accentSyncing {
+  border-left-color: var(--p-color-text-info, #005bd3);
+}
+
+.accentPartialFailed {
+  border-left-color: var(--p-color-text-caution, #8a6116);
+}
+
+.accentIdle {
+  border-left-color: color-mix(in srgb, #5b5bf6 60%, transparent);
 }
 
 .header {
@@ -49,16 +69,18 @@
 }
 
 .title {
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
 }
 
 .pill {
   display: inline-block;
-  padding: 0.125rem 0.5rem;
+  padding: 0.15rem 0.55rem;
   border-radius: 999px;
   font-size: 0.75rem;
-  line-height: 1.4;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .pillSuccess {
@@ -112,23 +134,35 @@
 }
 
 .chip {
-  padding: 0.1875rem 0.5rem;
-  border-radius: 6px;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--p-color-border-secondary, #e1e3e5);
+  border-radius: 999px;
   font-size: 0.75rem;
-  color: var(--p-color-text-subdued, #6d7175);
+  font-weight: 550;
+  color: var(--p-color-text-secondary, #6d7175);
   background: var(--p-color-bg-surface-secondary, #f6f6f7);
 }
 
 .expandButton {
   margin-left: auto;
-  padding: 0;
+  padding: 0.125rem 0.25rem;
   border: none;
   background: none;
   font: inherit;
   font-size: 0.75rem;
-  color: var(--p-color-text, #202223);
-  text-decoration: underline;
+  font-weight: 650;
+  color: #4f46e5;
   cursor: pointer;
+  border-radius: 4px;
+}
+
+.expandButton:hover {
+  text-decoration: underline;
+}
+
+.expandButton:focus-visible {
+  outline: 2px solid var(--p-color-border-focus, #005bd3);
+  outline-offset: 2px;
 }
 
 .activityList {
@@ -140,8 +174,14 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.5625rem 0;
+  padding: 0.5625rem 0.375rem;
+  margin: 0 -0.375rem;
   border-bottom: 1px solid var(--p-color-border-secondary, #e1e3e5);
+  border-radius: 6px;
+}
+
+.activityRow:hover {
+  background: var(--p-color-bg-surface-secondary, #f6f6f7);
 }
 
 .time {

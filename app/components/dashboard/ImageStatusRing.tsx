@@ -19,11 +19,14 @@
  *
  * 口径：三类互斥且互补，total = hasAlt + decorative + unprocessed。
  * 「缺 Alt」取 unprocessed：alt 为空且未被标记为装饰性，天然排除装饰性图片。
+ * 汇总逻辑收敛在 computeStatusTotals（组件与 Hero 信息胶囊共用同一口径）。
  *
  * 几何计算在 app/lib/ring-geometry.ts（纯函数，可单独验证）；本文件只负责渲染与文案。
+ * 视觉层（卡片 / 图例 / 环心排版 / 扇段辉光）在 ImageStatusRing.module.css，
+ * 设计令牌（--ad-*）由 DashboardHome 的 .shell 提供。
  */
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { useLocale, useT } from "../../i18n/provider";
 import { formatNumber } from "../../lib/format";
@@ -36,6 +39,7 @@ import {
   type RingEntry,
 } from "../../lib/ring-geometry";
 import type { MessageKey } from "../../i18n/messages/zh-CN";
+import { ImagesIcon } from "./icons";
 import styles from "./ImageStatusRing.module.css";
 
 /** 单分组统计（与 GET /api/dashboard 的 groups 元素字段对齐） */
@@ -65,6 +69,17 @@ const STATUS_META = [
 
 type StatusKey = (typeof STATUS_META)[number]["key"];
 
+/**
+ * 分组 → 文案 key 的映射（复用设置页的扫描范围文案，保持同一来源同一叫法）。
+ * 未登记的 groupType 直接回落显示原始值，不吞数据。
+ */
+const GROUP_LABEL_KEYS: Partial<Record<string, MessageKey>> = {
+  PRODUCT_MEDIA: "settings.scope.PRODUCT_MEDIA",
+  FILES: "settings.scope.FILES",
+  COLLECTION_IMAGE: "settings.scope.COLLECTION_IMAGE",
+  ARTICLE_IMAGE: "settings.scope.ARTICLE_IMAGE",
+};
+
 /** 缺 Alt 的扇段颜色（与 STATUS_META 第一项一致：扫描态与结果态同一段同一色） */
 const MISSING_ALT_COLOR = STATUS_META[0].color;
 
@@ -78,6 +93,52 @@ export interface LiveScanAltStats {
   decorative: number;
   /** 已扫到的去重后图片总数（= 三类之和） */
   totalImages: number;
+}
+
+/** 三类汇总结果（互斥且互补，total 为三类之和） */
+export interface StatusTotals {
+  MISSING_ALT: number;
+  HAS_ALT: number;
+  DECORATIVE: number;
+  total: number;
+}
+
+/**
+ * 汇总三类数量：缺 Alt（排除装饰性）/ 有 Alt / 装饰性。
+ *
+ * 扫描态取本次解析的实时三段计数（逐批增长），不回退到上一次发布结果——
+ * 旧分布会让用户误以为本次扫描已经有结论；没有实时数据时（liveScan 为 null）
+ * 三类与 total 均为 0，调用方据此进入占位态而不是展示 0。
+ *
+ * 组件与 Hero 信息胶囊共用本函数，保证两处数字永远同口径。
+ */
+export function computeStatusTotals(
+  groups: ImageGroupStats[],
+  isScanning: boolean,
+  liveScan: LiveScanAltStats | null,
+): StatusTotals {
+  if (isScanning) {
+    return {
+      MISSING_ALT: liveScan?.missingAlt ?? 0,
+      HAS_ALT: liveScan?.hasAlt ?? 0,
+      DECORATIVE: liveScan?.decorative ?? 0,
+      total: liveScan?.totalImages ?? 0,
+    };
+  }
+
+  const totals: StatusTotals = {
+    MISSING_ALT: 0,
+    HAS_ALT: 0,
+    DECORATIVE: 0,
+    total: 0,
+  };
+  for (const group of groups) {
+    totals.MISSING_ALT += group.unprocessed;
+    totals.HAS_ALT += group.hasAlt;
+    totals.DECORATIVE += group.decorative;
+  }
+  totals.total = totals.MISSING_ALT + totals.HAS_ALT + totals.DECORATIVE;
+  return totals;
 }
 
 interface ImageStatusRingProps {
@@ -105,25 +166,31 @@ interface ImageStatusRingProps {
  */
 function RingRow({ ring, side }: { ring: ReactNode; side?: ReactNode }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        gap: "1.5rem",
-        alignItems: "center",
-      }}
-    >
+    <div className={styles.ringRow}>
       <div
-        style={{
-          position: "relative",
-          width: RING_SIZE,
-          height: RING_SIZE,
-          flexShrink: 0,
-        }}
+        className={styles.ringWrap}
+        style={{ width: RING_SIZE, height: RING_SIZE }}
       >
         {ring}
       </div>
       {side}
+    </div>
+  );
+}
+
+/** 卡片头：标题 + 扫描中时的 LIVE 徽标（占位态与实时态共用） */
+function PanelHeader({ live }: { live: boolean }) {
+  const t = useT();
+
+  return (
+    <div className={styles.panelHeader}>
+      <h2 className={styles.panelTitle}>{t("pie.title")}</h2>
+      {live && (
+        <span className={styles.liveTag}>
+          <span className={styles.liveTagDot} aria-hidden="true" />
+          {t("dashboard.status.scanning")}
+        </span>
+      )}
     </div>
   );
 }
@@ -157,87 +224,56 @@ function ScanningPlaceholder() {
   const tickY = RING_CENTER - RING_RADIUS - PLACEHOLDER_TICK_LENGTH / 2;
 
   return (
-    <s-box padding="base" borderRadius="base" borderWidth="base">
-      <s-stack direction="block" gap="base">
-        <s-heading>{t("pie.title")}</s-heading>
+    <section className={styles.panel}>
+      <PanelHeader live />
+      <RingRow
+        ring={
+          <>
+            <svg
+              width={RING_SIZE}
+              height={RING_SIZE}
+              viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+              role="img"
+              aria-label={t("pie.scan.collectingA11y")}
+            >
+              {/* 整体旋转靠 CSS 动画（CSS module 里定义）；逐段透明度阶梯让旋转可见。
+                  刻度着色为品牌靛蓝的淡染（.tick），表达「品牌在为你工作」 */}
+              <g className={styles.placeholderRing}>
+                {Array.from({ length: PLACEHOLDER_TICKS }, (_, index) => (
+                  <rect
+                    key={index}
+                    className={styles.tick}
+                    x={RING_CENTER - PLACEHOLDER_TICK_WIDTH / 2}
+                    y={tickY}
+                    width={PLACEHOLDER_TICK_WIDTH}
+                    height={PLACEHOLDER_TICK_LENGTH}
+                    rx={1}
+                    // 透明度从 0.3 线性升到 0.9，首尾相接的跳变就是拖尾头部
+                    opacity={0.3 + (0.6 * index) / PLACEHOLDER_TICKS}
+                    transform={`rotate(${tickAngle * index} ${RING_CENTER} ${RING_CENTER})`}
+                  />
+                ))}
+              </g>
+            </svg>
 
-        <RingRow
-          ring={
-            <>
-              <svg
-                width={RING_SIZE}
-                height={RING_SIZE}
-                viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-                role="img"
-                aria-label={t("pie.scan.collectingA11y")}
-              >
-                {/* 整体旋转靠 CSS 动画（CSS module 里定义）；逐段透明度阶梯让旋转可见 */}
-                <g className={styles.placeholderRing}>
-                  {Array.from({ length: PLACEHOLDER_TICKS }, (_, index) => (
-                    <rect
-                      key={index}
-                      x={RING_CENTER - PLACEHOLDER_TICK_WIDTH / 2}
-                      y={tickY}
-                      width={PLACEHOLDER_TICK_WIDTH}
-                      height={PLACEHOLDER_TICK_LENGTH}
-                      rx={1}
-                      fill="var(--p-color-bg-fill-secondary, #e3e4e8)"
-                      // 透明度从 0.3 线性升到 0.9，首尾相接的跳变就是拖尾头部
-                      opacity={0.3 + (0.6 * index) / PLACEHOLDER_TICKS}
-                      transform={`rotate(${tickAngle * index} ${RING_CENTER} ${RING_CENTER})`}
-                    />
-                  ))}
-                </g>
-              </svg>
-
-              {/* 环心文案：这里没有数字可报，只说状态；状态已由 svg 的 aria-label 播报 */}
-              <div
-                aria-hidden="true"
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "0.25rem",
-                  textAlign: "center",
-                  padding: `${RING_STROKE}px`,
-                  boxSizing: "border-box",
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: "0.875rem",
-                    fontWeight: 600,
-                    lineHeight: 1.3,
-                    color: "var(--p-color-text-secondary, #6d7175)",
-                  }}
-                >
-                  {t("pie.scan.placeholderTitle")}
-                </span>
-                <span
-                  style={{
-                    fontSize: "0.75rem",
-                    lineHeight: 1.3,
-                    color: "var(--p-color-text-secondary, #6d7175)",
-                  }}
-                >
-                  {t("pie.scan.placeholderHint")}
-                </span>
-              </div>
-            </>
-          }
-          side={
-            <s-stack direction="block" gap="small">
-              <s-text tone="neutral">
-                {t("pie.scan.placeholderSideHint")}
-              </s-text>
-            </s-stack>
-          }
-        />
-      </s-stack>
-    </s-box>
+            {/* 环心文案：这里没有数字可报，只说状态；状态已由 svg 的 aria-label 播报 */}
+            <div className={styles.center} aria-hidden="true">
+              <span className={styles.phTitle}>
+                {t("pie.scan.placeholderTitle")}
+              </span>
+              <span className={styles.phHint}>
+                {t("pie.scan.placeholderHint")}
+              </span>
+            </div>
+          </>
+        }
+        side={
+          <p className={styles.sideHint}>
+            {t("pie.scan.placeholderSideHint")}
+          </p>
+        }
+      />
+    </section>
   );
 }
 
@@ -253,33 +289,9 @@ export function ImageStatusRing({
   const t = useT();
   const locale = useLocale();
 
-  // 汇总三类数量：缺 Alt（排除装饰性）/ 有 Alt / 装饰性
-  const publishedTotals: Record<StatusKey, number> = {
-    MISSING_ALT: 0,
-    HAS_ALT: 0,
-    DECORATIVE: 0,
-  };
-  for (const group of groups) {
-    publishedTotals.MISSING_ALT += group.unprocessed;
-    publishedTotals.HAS_ALT += group.hasAlt;
-    publishedTotals.DECORATIVE += group.decorative;
-  }
-  const publishedTotal =
-    publishedTotals.MISSING_ALT +
-    publishedTotals.HAS_ALT +
-    publishedTotals.DECORATIVE;
-
-  // 扫描期直接用本次解析的实时三段计数（逐批增长），不回退到上一次发布结果——
-  // 旧分布会让用户误以为本次扫描已经有结论；没有实时数据时由刻度环占位表达「在跑」。
-  // 三段在解析阶段就是同一批数据里同时得出的，不必等 publish 才拆分。
-  const totals: Record<StatusKey, number> = isScanning
-    ? {
-        MISSING_ALT: liveScan?.missingAlt ?? 0,
-        HAS_ALT: liveScan?.hasAlt ?? 0,
-        DECORATIVE: liveScan?.decorative ?? 0,
-      }
-    : publishedTotals;
-  const total = isScanning ? (liveScan?.totalImages ?? 0) : publishedTotal;
+  // 汇总口径统一走 computeStatusTotals（与 Hero 胶囊共用）
+  const totals = computeStatusTotals(groups, isScanning, liveScan);
+  const total = totals.total;
   const missingAlt = totals.MISSING_ALT;
 
   // 扫描中且解析阶段还没产出任何计数：占位刻度环
@@ -290,17 +302,15 @@ export function ImageStatusRing({
   // 已完成扫描但三类全为 0：明确告知没有数据，用空态而不是空环
   if (!isScanning && total === 0) {
     return (
-      <s-box
-        padding="base"
-        borderRadius="base"
-        background="subdued"
-        borderWidth="base"
-      >
-        <s-stack direction="block" gap="small">
-          <s-heading>{t("pie.title")}</s-heading>
-          <s-text tone="neutral">{t("pie.empty")}</s-text>
-        </s-stack>
-      </s-box>
+      <section className={styles.panel}>
+        <PanelHeader live={false} />
+        <div className={styles.emptyState}>
+          <span className={styles.emptyIcon} aria-hidden="true">
+            <ImagesIcon size={20} />
+          </span>
+          <p className={styles.emptyText}>{t("pie.empty")}</p>
+        </div>
+      </section>
     );
   }
 
@@ -310,7 +320,7 @@ export function ImageStatusRing({
     key: meta.key,
     label: t(meta.labelKey),
     color: meta.color,
-    value: totals[meta.key],
+    value: totals[meta.key as StatusKey],
   }));
 
   const segments = buildRingSegments(entries, total);
@@ -334,170 +344,198 @@ export function ImageStatusRing({
       });
 
   return (
-    <s-box padding="base" borderRadius="base" borderWidth="base">
-      <s-stack direction="block" gap="base">
-        <s-heading>{t("pie.title")}</s-heading>
+    <section className={styles.panel}>
+      <PanelHeader live={isScanning} />
 
-        <RingRow
-          ring={
-            <>
-              <svg
-                width={RING_SIZE}
-                height={RING_SIZE}
-                viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-                role="img"
-                aria-label={ariaLabel}
-              >
-                {/* 底环：扫描期露出「尚未扫到」的剩余弧；结果态被扇段完全覆盖，
-                    只在段间隙处透出一条浅色细线，正好当分隔 */}
-                <circle
-                  cx={RING_CENTER}
-                  cy={RING_CENTER}
-                  r={RING_RADIUS}
-                  fill="none"
-                  stroke="var(--p-color-bg-fill-secondary, #e3e4e8)"
-                  strokeWidth={RING_STROKE}
-                />
+      <RingRow
+        ring={
+          <>
+            <svg
+              width={RING_SIZE}
+              height={RING_SIZE}
+              viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+              role="img"
+              aria-label={ariaLabel}
+            >
+              {/* 外缘发丝线：给环一圈极淡的「取景框」，增加完成度 */}
+              <circle
+                className={styles.ringHalo}
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={RING_RADIUS + RING_STROKE / 2 + 7}
+                fill="none"
+              />
+              {/* 底环：扫描期露出「尚未扫到」的剩余弧；结果态被扇段完全覆盖，
+                  只在段间隙处透出一条浅色细线，正好当分隔 */}
+              <circle
+                cx={RING_CENTER}
+                cy={RING_CENTER}
+                r={RING_RADIUS}
+                fill="none"
+                stroke="var(--p-color-bg-fill-secondary, #e3e4e8)"
+                strokeWidth={RING_STROKE}
+              />
 
-                {segments.map((segment) =>
-                  segment.full ? (
-                    // 单段占满整圈：用完整圆，避免 dasharray 在 100% 处留出一条假间隙
-                    <circle
-                      key={segment.key}
-                      cx={RING_CENTER}
-                      cy={RING_CENTER}
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke={segment.color}
-                      strokeWidth={RING_STROKE}
-                    >
-                      <title>
-                        {t("pie.sliceTitle", {
-                          label: segment.label,
-                          count: formatNumber(segment.value, locale),
-                          percent: 100,
-                        })}
-                      </title>
-                    </circle>
-                  ) : (
-                    <circle
-                      key={segment.key}
-                      cx={RING_CENTER}
-                      cy={RING_CENTER}
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke={segment.color}
-                      strokeWidth={RING_STROKE}
-                      transform={`rotate(-90 ${RING_CENTER} ${RING_CENTER})`}
-                      style={{
+              {segments.map((segment) =>
+                segment.full ? (
+                  // 单段占满整圈：用完整圆，避免 dasharray 在 100% 处留出一条假间隙
+                  <circle
+                    key={segment.key}
+                    className={styles.segment}
+                    cx={RING_CENTER}
+                    cy={RING_CENTER}
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke={segment.color}
+                    strokeWidth={RING_STROKE}
+                    style={
+                      { "--seg-color": segment.color } as CSSProperties
+                    }
+                  >
+                    <title>
+                      {t("pie.sliceTitle", {
+                        label: segment.label,
+                        count: formatNumber(segment.value, locale),
+                        percent: 100,
+                      })}
+                    </title>
+                  </circle>
+                ) : (
+                  <circle
+                    key={segment.key}
+                    className={styles.segment}
+                    cx={RING_CENTER}
+                    cy={RING_CENTER}
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke={segment.color}
+                    strokeWidth={RING_STROKE}
+                    transform={`rotate(-90 ${RING_CENTER} ${RING_CENTER})`}
+                    style={
+                      {
                         strokeDasharray: segment.dashArray,
                         strokeDashoffset: segment.dashOffset,
                         // dash 值变化走过渡：扫描态逐批推进、扫描结束补上另两段都平滑
                         transition:
                           "stroke-dasharray 600ms ease, stroke-dashoffset 600ms ease",
-                      }}
-                    >
-                      <title>
-                        {t("pie.sliceTitle", {
-                          label: segment.label,
-                          count: formatNumber(segment.value, locale),
-                          percent: segment.percent,
-                        })}
-                      </title>
-                    </circle>
-                  ),
-                )}
-              </svg>
+                        "--seg-color": segment.color,
+                      } as CSSProperties
+                    }
+                  >
+                    <title>
+                      {t("pie.sliceTitle", {
+                        label: segment.label,
+                        count: formatNumber(segment.value, locale),
+                        percent: segment.percent,
+                      })}
+                    </title>
+                  </circle>
+                ),
+              )}
+            </svg>
 
-              {/* 环心焦点：缺 Alt 占比与分母。数字在 aria-label 里已完整播报，
-                  这里整体标 aria-hidden，避免读屏重复朗读 */}
-              <div
-                aria-hidden="true"
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "0.125rem",
-                  textAlign: "center",
-                  padding: `${RING_STROKE}px`,
-                  boxSizing: "border-box",
-                }}
+            {/* 环心焦点：缺 Alt 占比与分母。数字在 aria-label 里已完整播报，
+                这里整体标 aria-hidden，避免读屏重复朗读 */}
+            <div className={styles.center} aria-hidden="true">
+              <span className={styles.centerLabel}>
+                {t("pie.status.missingAlt")}
+              </span>
+              <span
+                className={styles.centerValue}
+                style={{ color: MISSING_ALT_COLOR }}
               >
+                {t("pie.scan.percent", { percent })}
+              </span>
+              <span className={styles.centerSub}>
+                {t("pie.scan.fraction", {
+                  missing: formatNumber(missingAlt, locale),
+                  total: formatNumber(total, locale),
+                })}
+              </span>
+            </div>
+          </>
+        }
+        side={
+          <div className={styles.legend}>
+            {segments.map((segment) => (
+              <div key={segment.key} className={styles.legendRow}>
                 <span
+                  className={styles.legendDot}
+                  aria-hidden="true"
                   style={{
-                    fontSize: "0.8125rem",
-                    lineHeight: 1.2,
-                    color: "var(--p-color-text-secondary, #6d7175)",
+                    background: segment.color,
+                    boxShadow: `0 0 0 3.5px color-mix(in srgb, ${segment.color} 18%, transparent)`,
                   }}
-                >
-                  {t("pie.status.missingAlt")}
-                </span>
-                <span
-                  style={{
-                    fontSize: "1.5rem",
-                    fontWeight: 650,
-                    lineHeight: 1.2,
-                    color: MISSING_ALT_COLOR,
-                  }}
-                >
-                  {t("pie.scan.percent", { percent })}
-                </span>
-                <span
-                  style={{
-                    fontSize: "0.8125rem",
-                    lineHeight: 1.2,
-                    color: "var(--p-color-text-secondary, #6d7175)",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  {t("pie.scan.fraction", {
-                    missing: formatNumber(missingAlt, locale),
-                    total: formatNumber(total, locale),
+                />
+                <span className={styles.legendLabel}>{segment.label}</span>
+                <span className={styles.legendValue}>
+                  {t("pie.legendValue", {
+                    count: formatNumber(segment.value, locale),
+                    percent: segment.percent,
                   })}
                 </span>
-              </div>
-            </>
-          }
-          side={
-            <s-stack direction="block" gap="small">
-              {segments.map((segment) => (
-                <s-stack key={segment.key} direction="inline" gap="small">
+                {/* 每行一条份额条：与环上弧长同源（percent），扫视即可比较 */}
+                <span className={styles.legendBar} aria-hidden="true">
                   <span
-                    aria-hidden="true"
+                    className={styles.legendBarFill}
                     style={{
-                      display: "inline-block",
-                      width: "0.75rem",
-                      height: "0.75rem",
-                      borderRadius: "2px",
+                      width: `${segment.percent}%`,
                       background: segment.color,
-                      flexShrink: 0,
                     }}
                   />
-                  <s-text>{segment.label}</s-text>
-                  <s-text tone="neutral">
-                    {t("pie.legendValue", {
-                      count: formatNumber(segment.value, locale),
-                      percent: segment.percent,
-                    })}
-                  </s-text>
-                </s-stack>
-              ))}
+                </span>
+              </div>
+            ))}
 
+            <div className={styles.legendFooter}>
               {isScanning ? (
-                <s-text tone="neutral">{t("pie.scan.liveHint")}</s-text>
+                <span className={styles.legendHint}>
+                  {t("pie.scan.liveHint")}
+                </span>
               ) : (
-                <s-stack direction="inline" gap="small">
-                  <s-text tone="neutral">{t("pie.total")}</s-text>
-                  <s-text>{formatNumber(total, locale)}</s-text>
-                </s-stack>
+                <>
+                  <span className={styles.legendTotalLabel}>
+                    {t("pie.total")}
+                  </span>
+                  <strong className={styles.legendTotalValue}>
+                    {formatNumber(total, locale)}
+                  </strong>
+                </>
               )}
-            </s-stack>
-          }
-        />
-      </s-stack>
-    </s-box>
+            </div>
+          </div>
+        }
+      />
+
+      {/* 按来源明细：卡片底部横向条带（仅结果态——扫描期实时计数没有分组维度）。
+          数字口径 = 该分组缺 Alt / 该分组总计，与环形图同源 */}
+      {!isScanning && groups.length > 0 && (
+        <div className={styles.sourceBlock}>
+          <div className={styles.sourceHead}>
+            <span className={styles.sourceTitle}>{t("pie.bySource")}</span>
+            <span className={styles.sourceHint}>{t("pie.bySourceHint")}</span>
+          </div>
+          <div className={styles.sourceGrid}>
+            {groups.map((group) => {
+              const labelKey = GROUP_LABEL_KEYS[group.groupType];
+              return (
+                <div key={group.groupType} className={styles.sourceRow}>
+                  <span className={styles.sourceLabel}>
+                    {labelKey ? t(labelKey) : group.groupType}
+                  </span>
+                  <span className={styles.sourceValue}>
+                    <strong>{formatNumber(group.unprocessed, locale)}</strong>
+                    <span className={styles.sourceTotal}>
+                      {" / "}
+                      {formatNumber(group.total, locale)}
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
