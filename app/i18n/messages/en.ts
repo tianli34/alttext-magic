@@ -25,7 +25,6 @@ export const en = {
   "common.loading": "Loading…",
   "common.loadingDots": "Loading...",
   "common.close": "Close",
-  "common.expand": "Expand",
   "common.collapse": "Collapse",
   "common.empty": "No data",
   "common.previousPage": "Previous page",
@@ -169,11 +168,8 @@ export const en = {
 
   /* ---------------- 候选列表 ---------------- */
   "candidates.title": "Candidates",
-  "candidates.filter": "Filter",
-  "candidates.filter.group": "Group",
   "candidates.filter.groupAll": "All groups",
   "candidates.filter.groupAria": "Filter candidates by group",
-  "candidates.filter.status": "Status",
   "candidates.filter.statusAria": "Filter candidates by status",
   "candidates.group.PRODUCT_MEDIA": "Products",
   "candidates.group.FILES": "Files",
@@ -199,7 +195,6 @@ export const en = {
   "candidates.status.RESOLVED": "Resolved",
   "candidates.status.NOT_FOUND": "Resource no longer exists",
   "candidates.status.SKIPPED_ALREADY_FILLED": "Already has alt text (skipped)",
-  "candidates.section.images": "Images",
   "candidates.loading": "Loading candidate images…",
   "candidates.empty.title": "No candidate images",
   "candidates.empty.hint":

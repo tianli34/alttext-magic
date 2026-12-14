@@ -33,7 +33,6 @@ export const zhCN = {
   "common.loading": "正在加载…",
   "common.loadingDots": "正在加载...",
   "common.close": "关闭",
-  "common.expand": "展开",
   "common.collapse": "收起",
   "common.empty": "暂无数据",
   "common.previousPage": "上一页",
@@ -161,11 +160,8 @@ export const zhCN = {
 
   /* ---------------- 候选列表 ---------------- */
   "candidates.title": "候选列表",
-  "candidates.filter": "筛选",
-  "candidates.filter.group": "分组",
   "candidates.filter.groupAll": "全部分组",
   "candidates.filter.groupAria": "按分组筛选候选",
-  "candidates.filter.status": "状态",
   "candidates.filter.statusAria": "候选状态筛选",
   "candidates.group.PRODUCT_MEDIA": "商品",
   "candidates.group.FILES": "文件",
@@ -188,7 +184,6 @@ export const zhCN = {
   "candidates.status.RESOLVED": "已处理",
   "candidates.status.NOT_FOUND": "资源已不存在",
   "candidates.status.SKIPPED_ALREADY_FILLED": "已有 Alt（已跳过）",
-  "candidates.section.images": "图片",
   "candidates.loading": "正在加载候选图片…",
   "candidates.empty.title": "暂无候选图片",
   "candidates.empty.hint": "当前筛选条件下没有需要处理的图片。",
