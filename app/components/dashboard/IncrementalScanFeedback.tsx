@@ -2,6 +2,8 @@
  * File: app/components/dashboard/IncrementalScanFeedback.tsx
  * Purpose: Dashboard 增量扫描状态反馈卡。
  *          纯展示：折叠态给出一句结论 + 次要计数，展开可看最近 5 条活动明细；
+ *          展开/收起只保留顶部一个切换入口（位于原「展开明细」处，文案切换、位置不跳），
+ *          列表底部不再重复放收起按钮，条数上限说明移到明细区上沿。
  *          不提供开关、升级引导等操作。未启用增量扫描时不渲染。
  *          文案全部走 i18n，句中的数字用 CountFragment 单独高亮，保证翻译后语序仍成立。
  */
@@ -180,6 +182,9 @@ export function IncrementalScanFeedbackCard({
 
       {expanded && hasRecent && (
         <div className={styles.activityList}>
+          <p className={styles.listCaption}>
+            {t("incremental.showingRecent", { count: feedback.recent.length })}
+          </p>
           {feedback.recent.map((activity) => (
             <ActivityRow
               key={activity.id}
@@ -189,19 +194,6 @@ export function IncrementalScanFeedbackCard({
               t={t}
             />
           ))}
-          <div className={styles.listFooter}>
-            <span className={styles.meta}>
-              {t("incremental.showingRecent", { count: feedback.recent.length })}
-            </span>
-            <button
-              type="button"
-              className={styles.expandButton}
-              aria-expanded={expanded}
-              onClick={() => setExpanded(false)}
-            >
-              {t("common.collapse")}
-            </button>
-          </div>
         </div>
       )}
     </div>

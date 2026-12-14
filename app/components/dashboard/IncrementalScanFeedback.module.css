@@ -231,10 +231,10 @@
   color: var(--p-color-text-info, #005bd3);
 }
 
-.listFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
+/* 明细区上沿的说明文字：条数上限提示，不再兼作收起入口 */
+.listCaption {
+  margin: 0.5rem 0 0.125rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--p-color-text-subdued, #6d7175);
 }
