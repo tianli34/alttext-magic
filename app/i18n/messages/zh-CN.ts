@@ -1,6 +1,6 @@
 /**
  * File: app/i18n/messages/zh-CN.ts
- * Purpose: 简体中文字典（默认语言与源语言）。
+ * Purpose: 简体中文字典（key 参考字典）。
  *
  * 约定：
  * - key 用「区域.语义名」的扁平命名（`nav.dashboard`、`candidates.bulk.selectAll`），
@@ -8,7 +8,8 @@
  * - 占位符统一写 `{name}`，由 translate() 做插值；
  * - 新增文案必须同时补齐这里，`MessageKey` 是它的 key 联合类型，
  *   组件里写错 key 会直接类型报错；
- * - 新增语言时复制本文件到 `<locale>.ts` 并逐项翻译，未翻译项自动回退到本文件。
+ * - 默认语言是 en（见 locales.ts 的 DEFAULT_LOCALE），未翻译项回退到英文；
+ *   本文件由于定义了 key 集，仍须与 en 字典逐项对齐（en 侧由 satisfies 卡住缺项）。
  */
 
 export const zhCN = {
@@ -32,6 +33,7 @@ export const zhCN = {
   "common.loading": "正在加载…",
   "common.loadingDots": "正在加载...",
   "common.close": "关闭",
+  "common.expand": "展开",
   "common.collapse": "收起",
   "common.empty": "暂无数据",
   "common.previousPage": "上一页",
@@ -159,8 +161,11 @@ export const zhCN = {
 
   /* ---------------- 候选列表 ---------------- */
   "candidates.title": "候选列表",
+  "candidates.filter": "筛选",
+  "candidates.filter.group": "分组",
   "candidates.filter.groupAll": "全部分组",
   "candidates.filter.groupAria": "按分组筛选候选",
+  "candidates.filter.status": "状态",
   "candidates.filter.statusAria": "候选状态筛选",
   "candidates.group.PRODUCT_MEDIA": "商品",
   "candidates.group.FILES": "文件",
@@ -183,6 +188,7 @@ export const zhCN = {
   "candidates.status.RESOLVED": "已处理",
   "candidates.status.NOT_FOUND": "资源已不存在",
   "candidates.status.SKIPPED_ALREADY_FILLED": "已有 Alt（已跳过）",
+  "candidates.section.images": "图片",
   "candidates.loading": "正在加载候选图片…",
   "candidates.empty.title": "暂无候选图片",
   "candidates.empty.hint": "当前筛选条件下没有需要处理的图片。",

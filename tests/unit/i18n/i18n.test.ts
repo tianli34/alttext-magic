@@ -18,6 +18,8 @@ import {
   LOCALE_COOKIE,
 } from "../../../app/i18n/locales";
 import { getLocaleFromRequest } from "../../../app/i18n/locale.server";
+import { en } from "../../../app/i18n/messages/en";
+import { zhCN } from "../../../app/i18n/messages/zh-CN";
 
 describe("resolveLocale", () => {
   it.each([
@@ -43,6 +45,24 @@ describe("resolveLocale", () => {
     expect(resolveLocale(null)).toBe(DEFAULT_LOCALE);
     expect(resolveLocale(undefined)).toBe(DEFAULT_LOCALE);
     expect(resolveLocale("")).toBe(DEFAULT_LOCALE);
+  });
+});
+
+describe("默认语言", () => {
+  it("默认语言是英语：认不出商家语言时展示英文界面", () => {
+    expect(DEFAULT_LOCALE).toBe("en");
+    expect(resolveLocale("fr-CA")).toBe("en");
+    expect(resolveLocaleFromAcceptLanguage("de-DE,de;q=0.9")).toBe("en");
+  });
+
+  it("请求完全没有语言线索时服务端也落到英文", () => {
+    expect(
+      getLocaleFromRequest(new Request("https://example.com/app")),
+    ).toBe("en");
+  });
+
+  it("中英字典 key 集必须完全一致（英语是默认语言，缺项会直接露出 key）", () => {
+    expect(Object.keys(en).sort()).toEqual(Object.keys(zhCN).sort());
   });
 });
 

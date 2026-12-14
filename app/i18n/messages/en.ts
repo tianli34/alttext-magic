@@ -1,6 +1,6 @@
 /**
  * File: app/i18n/messages/en.ts
- * Purpose: 英文界面字典；所有 key 由简体中文源字典的 MessageKey 约束。
+ * Purpose: 英文界面字典（默认语言，缺项时的回退语言）；所有 key 由简体中文源字典的 MessageKey 约束。
  */
 import type { MessageKey } from "./zh-CN";
 
@@ -172,6 +172,7 @@ export const en = {
   "candidates.filter": "Filter",
   "candidates.filter.group": "Group",
   "candidates.filter.groupAll": "All groups",
+  "candidates.filter.groupAria": "Filter candidates by group",
   "candidates.filter.status": "Status",
   "candidates.filter.statusAria": "Filter candidates by status",
   "candidates.group.PRODUCT_MEDIA": "Products",

@@ -3,20 +3,20 @@
  * Purpose: 多语言支持的语言枚举与 locale 解析规则。
  *
  * 设计要点：
- * - zh-CN 是默认语言与源语言，en 是已支持的英文界面语言；
+ * - en 是默认语言与回退语言，zh-CN 是已支持的中文界面语言；
  *   新增语言时，在 SUPPORTED_LOCALES 与 app/i18n/messages/ 下登记对应字典。
  * - 解析规则集中在这里，服务端（loader）与客户端（App Bridge）共用同一套，
  *   避免两边判断不一致导致首屏与运行期文案切换。
  */
 
-/** 已支持的语言（顺序即回退顺序的第一层：第一个为默认语言） */
-export const SUPPORTED_LOCALES = ["zh-CN", "en"] as const;
+/** 已支持的语言（第一个为默认语言：认不出商家语言时用它） */
+export const SUPPORTED_LOCALES = ["en", "zh-CN"] as const;
 
 /** 语言标识类型 */
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
 /** 默认语言（也是缺字典时的最终回退语言） */
-export const DEFAULT_LOCALE: Locale = "zh-CN";
+export const DEFAULT_LOCALE: Locale = "en";
 
 /** 记住商家语言的 cookie 名（首次渲染靠它对齐 App Bridge 给出的语言） */
 export const LOCALE_COOKIE = "alttext_locale";
