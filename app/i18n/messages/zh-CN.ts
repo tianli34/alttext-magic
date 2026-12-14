@@ -63,7 +63,7 @@ export const zhCN = {
   "dashboard.goConfirm": "前往确认",
   /* 首页头部（Hero）：品牌行 + 动态状态标题 + 信息胶囊 */
   "dashboard.hero.brand": "AltText Magic",
-  "dashboard.hero.headlineIdle": "AI 撰写 Alt 文本，确认后自动写回店铺",
+  "dashboard.hero.headlineIdle": "AI 写好 Alt 文本，直接写回店铺，不用逐张复制粘贴",
   "dashboard.hero.headlineScanning": "正在扫描店铺图片，统计实时更新",
   "dashboard.hero.totalChip": "总计 {count} 张",
   "dashboard.status.scanning": "扫描进行中",
@@ -466,7 +466,7 @@ export const zhCN = {
   "onboarding.notice.aiPromiseNoDownload": "• 图片原文件不会被下载、存储或长期缓存",
   "onboarding.notice.aiPromiseNoAutoGenerate": "• AI 生成不会自动触发，始终需要您主动发起",
   "onboarding.notice.aiPromiseNoAutoWriteback":
-    "• 生成结果不会自动写回店铺，写回前需经过您的预览与确认",
+    "• 不会在您未主动发起的情况下写回店铺；一旦发起，生成的 Alt Text 会直接写入店铺（不逐张确认）",
   "onboarding.notice.aiPromiseNoExistingAlt": "• 本产品不处理已有 Alt Text 的图片",
   "onboarding.notice.disclaimer":
     "**重要声明：**AltText Magic 仅帮助您补齐缺失的图片 Alt Text，改善图片层面的无障碍基础，**不替代**整站无障碍审查、法律评估或合规认证。如有相关合规需求，请咨询专业机构。",
