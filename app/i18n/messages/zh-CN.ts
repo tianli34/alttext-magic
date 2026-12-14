@@ -52,10 +52,10 @@ export const zhCN = {
   "dashboard.scan": "扫描",
   "dashboard.startingScan": "正在启动扫描…",
   "dashboard.scanningButton": "扫描中…",
-  "dashboard.quickProcess": "一键处理",
-  "dashboard.quickProcessA11y": "一键处理待生成和待写回图片",
+  "dashboard.quickProcess": "一键补全 ALT",
+  "dashboard.quickProcessA11y": "一键补全待生成和待写回图片的 ALT 文本",
   "dashboard.nothingToProcess": "当前没有待生成或待写回的图片",
-  "dashboard.quickProcessFailed": "一键处理失败，请稍后重试",
+  "dashboard.quickProcessFailed": "一键补全 ALT 失败，请稍后重试",
   "dashboard.lastFullScan": "上次全量扫描",
   "dashboard.firstScanTitle": "首次扫描",
   "dashboard.getStarted": "开始使用",
@@ -229,7 +229,7 @@ export const zhCN = {
   /* ---------------- 生成流程：启动 / 准备弹窗 ---------------- */
   "flow.starting.title": "正在启动生成…",
   "flow.starting.hint": "正在准备生成任务，请稍候。",
-  "flow.quickProcess.title": "一键处理",
+  "flow.quickProcess.title": "一键补全 ALT",
   "flow.quickProcess.counting": "正在统计待处理图片…",
 
   /* ---------------- 生成流程：确认弹窗 ---------------- */
