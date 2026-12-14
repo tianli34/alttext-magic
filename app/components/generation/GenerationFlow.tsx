@@ -22,6 +22,7 @@ import type {
 import type { GenerationProgressData } from "../../hooks/useGenerationSSE";
 import type { WritebackProgressData } from "../../hooks/useWritebackSSE";
 import type { WritebackTruthDebugEvent } from "../../hooks/useWritebackTruthDebug";
+import { shouldShowConfirmAction } from "../../lib/confirm-action";
 import { TruthCheckDebugModal } from "./TruthCheckDebugModal";
 import { useT } from "../../i18n/provider";
 import { RichMessage } from "../../i18n/rich-text";
@@ -304,6 +305,20 @@ function ConfirmModal({
    */
   const isWritebackOnly = totalCount === 0;
 
+  /**
+   * 主操作按钮的呈现时机：**预检结果落地前不渲染「生成」**。
+   *
+   * 打开确认弹窗即发起额度预检（preflight），结果返回前额度是否足够未知。
+   * 若此时就渲染「生成」，额度不足的用户会看到按钮先出现、再被「余额不足」卡片
+   * 挤掉——一个闪现的、点了也只会由后端返回 409 再落回同一张引导卡的可点击按钮。
+   * 判定规则与理由见 app/lib/confirm-action.ts（有单元测试锁定）。
+   */
+  const showPrimaryAction = shouldShowConfirmAction({
+    isWritebackOnly,
+    enough: preflightResult === null ? null : enough,
+    preflightLoading,
+  });
+
   const handleUpgrade = () => {
     navigate(buildAppPath("/app/billing", location.search));
   };
@@ -420,7 +435,7 @@ function ConfirmModal({
             >
               {t("common.cancel")}
             </s-button>
-            {(preflightResult === null || enough) && (
+            {showPrimaryAction && (
               <s-button
                 variant="primary"
                 accessibilityLabel={
