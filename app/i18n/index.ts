@@ -12,11 +12,13 @@
  */
 
 import { DEFAULT_LOCALE, type Locale } from "./locales";
+import { en } from "./messages/en";
 import { zhCN, type MessageKey } from "./messages/zh-CN";
 
 /** 各语言的字典表；未登记的语言走默认语言回退 */
-const MESSAGES: Partial<Record<Locale, Partial<Record<MessageKey, string>>>> = {
+const MESSAGES: Record<Locale, Partial<Record<MessageKey, string>>> = {
   "zh-CN": zhCN,
+  en,
 };
 
 /**

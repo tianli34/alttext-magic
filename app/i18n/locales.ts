@@ -3,14 +3,14 @@
  * Purpose: 多语言支持的语言枚举与 locale 解析规则。
  *
  * 设计要点：
- * - 当前只上线 zh-CN（源语言）。新增语言 = 往 SUPPORTED_LOCALES 加一项，
- *   并在 app/i18n/messages/<locale>/ 下补齐字典，其它代码不用改。
+ * - zh-CN 是默认语言与源语言，en 是已支持的英文界面语言；
+ *   新增语言时，在 SUPPORTED_LOCALES 与 app/i18n/messages/ 下登记对应字典。
  * - 解析规则集中在这里，服务端（loader）与客户端（App Bridge）共用同一套，
  *   避免两边判断不一致导致首屏与运行期文案切换。
  */
 
 /** 已支持的语言（顺序即回退顺序的第一层：第一个为默认语言） */
-export const SUPPORTED_LOCALES = ["zh-CN"] as const;
+export const SUPPORTED_LOCALES = ["zh-CN", "en"] as const;
 
 /** 语言标识类型 */
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
@@ -30,8 +30,9 @@ export function isSupportedLocale(value: string): value is Locale {
  * 在受支持语言里查找匹配项，认不出时返回 null（不做默认回退）。
  *
  * 匹配顺序：
- * 1. 精确匹配（忽略大小写与 `_`/`-` 差异）：`zh_CN` → `zh-CN`；
- * 2. 同主语言子标签（BCP 47 第一段相同）：`zh-Hans` / `zh-TW` → 已注册的 zh 系语言。
+ * 1. 精确匹配（忽略大小写与 `_`/`-` 差异）：`zh_CN` → `zh-CN`、`EN_us` → `en`；
+ * 2. 同主语言子标签（BCP 47 第一段相同）：`zh-Hans` / `zh-TW` → 已注册的 zh 系语言，
+ *    `en-US` / `en-GB` → `en`。
  *    如果将来同时注册 `zh-CN` 与 `zh-TW`，精确匹配会让 `zh-TW` 命中自己，
  *    `zh-Hans` 这类没有对应注册项的写法才落到第一个 zh 系语言。
  *
@@ -42,7 +43,9 @@ function matchLocale(raw: string): Locale | null {
   const normalized = raw.trim().replace(/_/g, "-").toLowerCase();
   if (!normalized) return null;
 
-  const exact = SUPPORTED_LOCALES.find((locale) => locale.toLowerCase() === normalized);
+  const exact = SUPPORTED_LOCALES.find(
+    (locale) => locale.toLowerCase() === normalized,
+  );
   if (exact) return exact;
 
   const primary = normalized.split("-")[0];
@@ -54,7 +57,7 @@ function matchLocale(raw: string): Locale | null {
 }
 
 /**
- * 把任意来源的语言标识（`zh-CN` / `zh` / `zh-Hans` / `en-US` / `zh_CN`）归一为受支持的语言。
+ * 把任意来源的语言标识（`zh-CN` / `zh` / `zh-Hans` / `en` / `en-US` / `zh_CN`）归一为受支持的语言。
  *
  * - 能与受支持语言对上（含同主语言）就返回对应项；
  * - 认不出的语言回退到默认语言。

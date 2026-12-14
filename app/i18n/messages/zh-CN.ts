@@ -1,6 +1,6 @@
 /**
  * File: app/i18n/messages/zh-CN.ts
- * Purpose: 简体中文字典（当前唯一上线的语言，也是源语言）。
+ * Purpose: 简体中文字典（默认语言与源语言）。
  *
  * 约定：
  * - key 用「区域.语义名」的扁平命名（`nav.dashboard`、`candidates.bulk.selectAll`），
