@@ -162,7 +162,7 @@ export const zhCN = {
   "candidates.title": "候选列表",
   "candidates.filter": "筛选",
   "candidates.filter.group": "分组",
-  "candidates.filter.groupAll": "全部 scope 内分组",
+  "candidates.filter.groupAll": "全部分组",
   "candidates.filter.status": "状态",
   "candidates.filter.statusAria": "候选状态筛选",
   "candidates.group.PRODUCT_MEDIA": "商品",
