@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { createTranslator, hasDictionary, missingMessageKeys, translate } from "../../../app/i18n";
+import {
+  createTranslator,
+  hasDictionary,
+  missingMessageKeys,
+  translate,
+} from "../../../app/i18n";
 import {
   DEFAULT_LOCALE,
   SUPPORTED_LOCALES,
@@ -24,13 +29,17 @@ describe("resolveLocale", () => {
     ["zh-Hant-HK", "zh-CN"],
     ["ZH-cn", "zh-CN"],
     ["  zh-CN  ", "zh-CN"],
+    ["en", "en"],
+    ["en-US", "en"],
+    ["en-GB", "en"],
+    ["EN_us", "en"],
   ])("%s → %s", (raw, expected) => {
     expect(resolveLocale(raw)).toBe(expected);
   });
 
   it("未知语言与空值回退到默认语言", () => {
-    expect(resolveLocale("en-US")).toBe(DEFAULT_LOCALE);
     expect(resolveLocale("fr")).toBe(DEFAULT_LOCALE);
+    expect(resolveLocale("ja-JP")).toBe(DEFAULT_LOCALE);
     expect(resolveLocale(null)).toBe(DEFAULT_LOCALE);
     expect(resolveLocale(undefined)).toBe(DEFAULT_LOCALE);
     expect(resolveLocale("")).toBe(DEFAULT_LOCALE);
@@ -38,27 +47,38 @@ describe("resolveLocale", () => {
 });
 
 describe("resolveLocaleFromAcceptLanguage", () => {
-  it("按 q 值取第一个中文条目", () => {
-    expect(
-      resolveLocaleFromAcceptLanguage("en-US,en;q=0.9,zh-CN;q=0.8"),
-    ).toBe("zh-CN");
+  it("按 q 值降序选取第一个受支持语言", () => {
+    expect(resolveLocaleFromAcceptLanguage("en-US,en;q=0.9,zh-CN;q=0.8")).toBe(
+      "en",
+    );
   });
 
   it("中文权重更高时仍归到 zh-CN", () => {
-    expect(
-      resolveLocaleFromAcceptLanguage("en;q=0.5,zh-TW;q=0.9"),
-    ).toBe("zh-CN");
+    expect(resolveLocaleFromAcceptLanguage("en;q=0.5,zh-TW;q=0.9")).toBe(
+      "zh-CN",
+    );
   });
 
-  it("无中文条目或空头时回退默认", () => {
-    expect(resolveLocaleFromAcceptLanguage("en-US,en;q=0.9")).toBe(DEFAULT_LOCALE);
+  it("无受支持语言或空头时回退默认", () => {
+    expect(resolveLocaleFromAcceptLanguage("fr-FR,fr;q=0.9")).toBe(
+      DEFAULT_LOCALE,
+    );
     expect(resolveLocaleFromAcceptLanguage(null)).toBe(DEFAULT_LOCALE);
   });
 });
 
 describe("字典登记完整性", () => {
   it("SUPPORTED_LOCALES 里每种语言都必须登记字典", () => {
-    const missing = SUPPORTED_LOCALES.filter((locale) => !hasDictionary(locale));
+    const missing = SUPPORTED_LOCALES.filter(
+      (locale) => !hasDictionary(locale),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("每种语言都必须覆盖源字典中的全部 key", () => {
+    const missing = SUPPORTED_LOCALES.flatMap((locale) =>
+      missingMessageKeys(locale).map((key) => `${locale}:${key}`),
+    );
     expect(missing).toEqual([]);
   });
 
@@ -68,14 +88,29 @@ describe("字典登记完整性", () => {
 });
 
 describe("translate", () => {
-  it("命中字典", () => {
+  it("命中中文词典", () => {
     expect(translate("zh-CN", "nav.dashboard")).toBe("仪表盘");
   });
 
+  it("命中英文词典", () => {
+    expect(translate("en", "nav.dashboard")).toBe("Dashboard");
+  });
+
   it("支持 {var} 插值", () => {
-    expect(translate("zh-CN", "pie.sliceTitle", { label: "待生成", count: 3, percent: 30 })).toBe(
-      "待生成：3 张（30%）",
-    );
+    expect(
+      translate("zh-CN", "pie.sliceTitle", {
+        label: "待生成",
+        count: 3,
+        percent: 30,
+      }),
+    ).toBe("待生成：3 张（30%）");
+    expect(
+      translate("en", "pie.sliceTitle", {
+        label: "Pending",
+        count: 3,
+        percent: 30,
+      }),
+    ).toBe("Pending: 3 images (30%)");
   });
 
   it("未传的占位符原样保留，便于排查漏传", () => {
@@ -87,6 +122,9 @@ describe("translate", () => {
   it("createTranslator 绑定语言", () => {
     const t = createTranslator("zh-CN");
     expect(t("common.retry")).toBe("重试");
+
+    const tEnglish = createTranslator("en");
+    expect(tEnglish("common.retry")).toBe("Retry");
   });
 });
 
@@ -97,31 +135,33 @@ describe("getLocaleFromRequest", () => {
   it("URL 的 locale 参数优先", () => {
     expect(
       getLocaleFromRequest(
-        makeRequest(`https://example.com/app?locale=zh-CN`, {
+        makeRequest(`https://example.com/app?locale=en-US`, {
           Cookie: `${LOCALE_COOKIE}=zh-CN`,
-          "Accept-Language": "en-US",
+          "Accept-Language": "zh-CN",
         }),
       ),
-    ).toBe("zh-CN");
+    ).toBe("en");
   });
 
   it("没有 locale 参数时读 cookie", () => {
     expect(
       getLocaleFromRequest(
         makeRequest("https://example.com/app", {
-          Cookie: `foo=bar; ${LOCALE_COOKIE}=zh-CN`,
-          "Accept-Language": "en-US",
+          Cookie: `foo=bar; ${LOCALE_COOKIE}=en`,
+          "Accept-Language": "zh-CN",
         }),
       ),
-    ).toBe("zh-CN");
+    ).toBe("en");
   });
 
   it("都没有时读 Accept-Language", () => {
     expect(
       getLocaleFromRequest(
-        makeRequest("https://example.com/app", { "Accept-Language": "zh-CN,zh;q=0.9" }),
+        makeRequest("https://example.com/app", {
+          "Accept-Language": "en-US,en;q=0.9",
+        }),
       ),
-    ).toBe("zh-CN");
+    ).toBe("en");
   });
 
   it("全都没有时回退默认语言", () => {
