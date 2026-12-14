@@ -879,17 +879,15 @@ export default function AppCandidatesPage() {
                           </>
                         )}
 
-                        <button
-                          type="button"
-                          className={styles.linkButton}
-                          onClick={() => void toggleUsages(item)}
-                        >
-                          {item.additionalUsageCount > 0
-                            ? t("candidates.row.moreUsages", {
-                                count: formatNumber(item.additionalUsageCount, locale),
-                              })
-                            : t("candidates.row.viewImpact")}
-                        </button>
+                        {/* 使用位置数量只做信息展示：展开动作统一由右侧
+                            「查看影响范围 / 收起」承担，同一行不再出现两个等价开关 */}
+                        {item.additionalUsageCount > 0 && (
+                          <s-text tone="neutral">
+                            {t("candidates.row.moreUsages", {
+                              count: formatNumber(item.additionalUsageCount, locale),
+                            })}
+                          </s-text>
+                        )}
                       </s-stack>
 
                       <div className={styles.rowAction}>
@@ -947,18 +945,21 @@ export default function AppCandidatesPage() {
                             )}
                           </>
                         )}
+                        {/* 行内唯一的展开开关：折叠态明确说「看什么」，展开态变「收起」 */}
                         <button
                           type="button"
                           className={styles.linkButton}
                           onClick={() => void toggleUsages(item)}
+                          aria-expanded={isExpanded}
+                          aria-controls={`usage-panel-${item.id}`}
                         >
-                          {isExpanded ? t("common.collapse") : t("common.expand")}
+                          {isExpanded ? t("common.collapse") : t("candidates.row.viewImpact")}
                         </button>
                       </div>
                     </div>
 
                     {isExpanded && (
-                      <div className={styles.usagePanel}>
+                      <div className={styles.usagePanel} id={`usage-panel-${item.id}`}>
                         {usageState?.loading ? (
                           <s-text tone="neutral">{t("candidates.usage.loading")}</s-text>
                         ) : usageState?.error ? (

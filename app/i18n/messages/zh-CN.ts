@@ -32,7 +32,6 @@ export const zhCN = {
   "common.loading": "正在加载…",
   "common.loadingDots": "正在加载...",
   "common.close": "关闭",
-  "common.expand": "展开",
   "common.collapse": "收起",
   "common.empty": "暂无数据",
   "common.previousPage": "上一页",
