@@ -678,13 +678,15 @@ export default function AppCandidatesPage() {
   return (
     <>
     <s-page heading={t("candidates.title")}>
-      <s-section heading={t("candidates.filter")}>
+      {/* 筛选区不设标题：分组下拉与状态胶囊本身已自解释，标题只会重复占用一行。
+          去掉可见文字后，可访问名改由控件自身的 aria-label 提供。 */}
+      <s-section>
         <s-stack direction="block" gap="base">
           <div className={styles.toolbar}>
-            <label className={styles.field}>
-              <s-text tone="neutral">{t("candidates.filter.group")}</s-text>
+            <div className={styles.field}>
               <select
                 className={styles.select}
+                aria-label={t("candidates.filter.groupAria")}
                 value={selectedGroupValue}
                 onChange={(event) =>
                   updateFilter({ group: event.currentTarget.value as GroupType | "" })
@@ -697,10 +699,9 @@ export default function AppCandidatesPage() {
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
 
             <div className={styles.field}>
-              <s-text tone="neutral">{t("candidates.filter.status")}</s-text>
               <div
                 className={styles.tabs}
                 role="tablist"
@@ -740,7 +741,7 @@ export default function AppCandidatesPage() {
         </s-stack>
       </s-section>
 
-      <s-section heading={t("candidates.section.images")}>
+      <s-section>
         {loading ? (
           <s-box padding="base" borderRadius="base" background="subdued" borderWidth="base">
             <s-text tone="neutral">{t("candidates.loading")}</s-text>
