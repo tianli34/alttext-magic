@@ -51,3 +51,10 @@ npx tsx tests/arena.provider.test.ts
   保留它作为默认值以便零配置接入，按需用 `ARENA_MODEL` 指定具体模型。
 - 账单按 workspace 余额扣费；429 响应带 `Retry-After`。当前 Provider 没有额外重试，
   失败会记入 `modelCalls` 并由 `FallbackProvider` 切换下一档。
+- 关闭推理：Arena 的 `chat/completions` 只认 `reasoning: { effort: "none" }`
+  （`AI_DISABLE_REASONING` 默认开启时 `OpenAICompatibleProvider` 会自动带上）。
+  实测 `reasoning: { enabled: false }`、`thinking: { type: "disabled" }`、
+  `enable_thinking: false` 在 Arena 上均无效，`claude-haiku-5-5` 仍会消耗
+  200~300 reasoning token；关闭后同请求 completion_tokens 降到 ~50 且不再出现
+  `reasoning_details`。`max_tokens` 保持 1024 作为兜底，并拒绝接收
+  `finish_reason = "length"` 的截断输出。

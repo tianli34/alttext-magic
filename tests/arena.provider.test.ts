@@ -134,7 +134,7 @@ async function testArenaDefaultModelFallback(): Promise<void> {
 }
 
 async function testRequestBodySupportsReasoningBudget(): Promise<void> {
-  console.log("\n--- 测试 4: 请求体不含 temperature 且 max_tokens 足够容纳推理 ---");
+  console.log("\n--- 测试 4: 请求体不含 temperature、max_tokens 足够容纳推理、Arena 关闭推理 ---");
   env.AI_PRIMARY_PROVIDER = "arena";
   process.env.AI_PRIMARY_MODEL = "gpt-6-luna";
   env.ARENA_MODEL = "arena-auto";
@@ -146,6 +146,11 @@ async function testRequestBodySupportsReasoningBudget(): Promise<void> {
 
   assertTrue(!("temperature" in body), "请求体不含 temperature（gpt-6-luna 不支持该参数）");
   assertEqual(body.max_tokens, 1024, "max_tokens 提升至 1024 以容纳推理 token");
+  assertEqual(
+    JSON.stringify(body.reasoning),
+    JSON.stringify({ effort: "none" }),
+    "Arena 请求体带 reasoning.effort=none 关闭推理",
+  );
 }
 
 async function testTruncatedOutputFallsBack(): Promise<void> {

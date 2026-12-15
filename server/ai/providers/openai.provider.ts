@@ -26,7 +26,7 @@ export interface OpenAIProviderConfig {
   endpoint?: string;
   timeoutMs: number;
   label: string;
-  /** 是否关闭模型推理；仅对 OpenRouter 端点生效，默认 true */
+  /** 是否关闭模型推理；对 OpenRouter / Arena 网关生效，默认 true */
   disableReasoning?: boolean;
 }
 
@@ -35,6 +35,16 @@ function isOpenRouterEndpoint(endpoint: string): boolean {
   try {
     const { hostname } = new URL(endpoint);
     return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
+  } catch {
+    return false;
+  }
+}
+
+/** 判定端点是否为 Arena 网关（关闭推理的参数形态与 OpenRouter 不同） */
+function isArenaEndpoint(endpoint: string): boolean {
+  try {
+    const { hostname } = new URL(endpoint);
+    return hostname === "arena.ai" || hostname.endsWith(".arena.ai");
   } catch {
     return false;
   }
@@ -91,10 +101,17 @@ export class OpenAICompatibleProvider implements AIProvider {
     );
     const url = `${endpoint}/v1/chat/completions`;
 
-    // 关闭推理：reasoning.enabled=false 等价于 effort:"none"（OpenRouter 语义），
-    // 不可用 exclude:true —— 那只是隐藏 reasoning 内容，token 照常计费并占用 max_tokens。
-    // 原生 OpenAI / Azure 端点不认识该字段，传入会因未知参数直接 400，故按端点判定。
-    const reasoningDisabled = this.config.disableReasoning && isOpenRouterEndpoint(endpoint);
+    // 关闭推理：不同网关参数形态不同（原生 OpenAI / Azure 端点不认识，传入会 400）：
+    // - OpenRouter：reasoning.enabled=false（不可用 exclude:true，那只是隐藏内容，token 照占）；
+    // - Arena：reasoning.effort="none"。实测 enabled:false / thinking.type=disabled
+    //   / enable_thinking:false 在 Arena 的 chat/completions 上均无效，推理 token 照常消耗。
+    const reasoningParam = !this.config.disableReasoning
+      ? undefined
+      : isOpenRouterEndpoint(endpoint)
+        ? { reasoning: { enabled: false } }
+        : isArenaEndpoint(endpoint)
+          ? { reasoning: { effort: "none" } }
+          : undefined;
 
     const body = JSON.stringify({
       model,
@@ -118,13 +135,13 @@ export class OpenAICompatibleProvider implements AIProvider {
       // 每次生成会先消耗 200~300 reasoning token，300 上限会把正文截成半句）；
       // 不传 temperature：gpt-6-luna 对 temperature 返回 400 unsupported_parameter。
       max_tokens: 1024,
-      ...(reasoningDisabled ? { reasoning: { enabled: false } } : {}),
+      ...(reasoningParam ?? {}),
     });
 
     const start = Date.now();
     const startStr = localTimestamp(new Date(start));
     const modelName = `${providerName}/${model}`;
-    log.info({ event: "provider.call.start", modelName, startTime: startStr, reasoning: reasoningDisabled ? "disabled" : "default" }, `[${this.tierLabel}] AI 模型调用开始`);
+    log.info({ event: "provider.call.start", modelName, startTime: startStr, reasoning: reasoningParam ? "disabled" : "default" }, `[${this.tierLabel}] AI 模型调用开始`);
 
     let raceSettled = false;
 
