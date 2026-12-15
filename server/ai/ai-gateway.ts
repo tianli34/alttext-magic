@@ -60,26 +60,19 @@ function buildModelProviders(): ProviderEntry[] {
     // Key 为空的档位继续静默跳过，语义与改动前一致
     if (!apiKey) continue;
 
-    if (providerName === ARENA_PROVIDER) {
-      // Arena 的模型与端点不走 AI_<n>_MODEL / AI_<n>_ENDPOINT：
-      // 这两者的默认值分别是 gpt-4o 与 api.openai.com，套用会请求错误的模型
-      entries.push({
-        provider: new OpenAICompatibleProvider({
-          providerName: ARENA_PROVIDER,
-          model: env.ARENA_MODEL,
-          apiKey,
-          endpoint: env.ARENA_ENDPOINT,
-          timeoutMs: TIMEOUT_MS,
-          label: cfg.label,
-          disableReasoning: env.AI_DISABLE_REASONING,
-        }),
-        name: `${ARENA_PROVIDER}/${env.ARENA_MODEL}`,
-      });
-      continue;
-    }
-
-    const model = e[cfg.modelKey] as string;
-    const endpoint = e[cfg.endpointKey] as string | undefined;
+    // Arena 的模型优先取该档显式配置的 AI_<n>_MODEL（例如 gpt-6-luna），
+    // 未配置时回退 ARENA_MODEL；端点统一走 ARENA_ENDPOINT。
+    // 用 process.env 判断「是否显式配置」：env schema 对 AI_<n>_MODEL 填了
+    // gpt-4o / gpt-4o-mini 默认值，直接读 env 无法区分「没配」和「写了默认值」。
+    const explicitSlotModel = process.env[cfg.modelKey];
+    const model =
+      providerName === ARENA_PROVIDER
+        ? explicitSlotModel || env.ARENA_MODEL
+        : (e[cfg.modelKey] as string);
+    const endpoint =
+      providerName === ARENA_PROVIDER
+        ? env.ARENA_ENDPOINT
+        : (e[cfg.endpointKey] as string | undefined);
 
     if (providerName === "google") {
       entries.push({

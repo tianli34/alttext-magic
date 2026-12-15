@@ -9,10 +9,14 @@ Arena 的 API 是 OpenAI 兼容网关（同时兼容 Anthropic 格式），本�
 ```bash
 AI_PROVIDER=real
 AI_PRIMARY_PROVIDER=arena
+AI_PRIMARY_MODEL=gpt-6-luna
+AI_2nd_PROVIDER=arena
+AI_2nd_MODEL=claude-haiku-5-5
 ARENA_API_KEY=<platform.arena.ai/dashboard/keys 生成的 Key>
 
-# 可选，下面是默认值
+# 可选：档位没单独配置模型时，Arena 档位统一使用这个模型
 ARENA_MODEL=arena-auto
+# 可选，下面是默认值
 ARENA_ENDPOINT=https://api.arena.ai
 ```
 
@@ -20,8 +24,10 @@ ARENA_ENDPOINT=https://api.arena.ai
 
 - 把某一档的 `AI_<n>_PROVIDER` 设为 `arena` 即走 Arena；该档的 `AI_<n>_API_KEY` 可以留空，
   `ai-gateway` 会回退到 `ARENA_API_KEY`，避免同一把 Key 重复维护。
+- `AI_<n>_MODEL` 按档位生效：上面例子里主模型是 `gpt-6-luna`、副模型是
+  `claude-haiku-5-5`。某档没写 `AI_<n>_MODEL` 时，才使用 `ARENA_MODEL`。
 - `ARENA_ENDPOINT` **不带 `/v1`**：`OpenAICompatibleProvider` 会自行拼接 `/v1/chat/completions`。
-  填成 `https://api.arena.ai/v1` 会得到 `/v1/v1/...`。
+  填成 `https://api.arena.ai/v1` 会得到 `/v1/v1/...`。Arena 档位不使用 `AI_<n>_ENDPOINT`。
 - `ARENA_MODEL` 默认 `arena-auto`（Arena 自动路由）。需要指定具体模型时，改成
   `GET https://api.arena.ai/v1/models` 返回的模型 ID。
 - Arena 不会在请求失败时自动切换模型；本项目的 `FallbackProvider` 仍会在该档失败后
