@@ -104,10 +104,19 @@ if ($values["AI_PROVIDER"] -eq "real") {
     "AI_2nd_API_KEY",
     "AI_3rd_API_KEY"
   )
+  # 每个档位 Key 对应的 provider 变量，用于判断是否可复用 ARENA_API_KEY
+  $slotProviders = @{
+    "AI_PRIMARY_API_KEY" = "AI_PRIMARY_PROVIDER"
+    "AI_2nd_API_KEY"     = "AI_2nd_PROVIDER"
+    "AI_3rd_API_KEY"     = "AI_3rd_PROVIDER"
+  }
   $emptySlots = @()
   foreach ($slotKey in $slotKeys) {
     $slotValue = $values[$slotKey]
-    if ([string]::IsNullOrWhiteSpace($slotValue)) { $emptySlots += $slotKey }
+    $providerName = $values[$slotProviders[$slotKey]]
+    # Arena 档位的 Key 可以留空，ai-gateway 会回退到 ARENA_API_KEY
+    $usesArenaKey = $providerName -eq "arena" -and -not [string]::IsNullOrWhiteSpace($values["ARENA_API_KEY"])
+    if ([string]::IsNullOrWhiteSpace($slotValue) -and -not $usesArenaKey) { $emptySlots += $slotKey }
   }
   if ($emptySlots.Count -gt 0) {
     throw "AI_PROVIDER=real 但以下档位的 API_KEY 为空，拒绝执行：$($emptySlots -join ', ')`n这些档位会被静默跳过，请补齐 Key（或先保持 AI_PROVIDER=fake）。"

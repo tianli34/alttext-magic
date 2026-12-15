@@ -38,6 +38,7 @@
     "verify:scan-switch": "tsx scripts/verify-scan-job-switch.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:arena": "tsx tests/arena.provider.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:login": "playwright test --project=setup --headed"

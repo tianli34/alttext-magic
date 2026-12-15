@@ -42,38 +42,68 @@ const MODEL_CONFIGS: ModelConfigMeta[] = [
   { providerKey: "AI_8th_PROVIDER",     modelKey: "AI_8th_MODEL",     apiKeyKey: "AI_8th_API_KEY",     endpointKey: "AI_8th_ENDPOINT",     label: "8th" },
 ];
 
+// Arena 官方 OpenAI 兼容网关（文档：https://platform.arena.ai/docs/api）
+const ARENA_PROVIDER = "arena";
+
 /** 根据 MODEL_CONFIGS 动态构建所有已配置（apiKey 非空）的 Provider 条目 */
 function buildModelProviders(): ProviderEntry[] {
   // 使用 (env as any) 理由见 MODEL_CONFIGS 上方注释
   const e = env as any;
-  return MODEL_CONFIGS
-    .filter((cfg) => e[cfg.apiKeyKey])
-    .map((cfg) => {
-      const providerName = e[cfg.providerKey] as string;
-      const model = e[cfg.modelKey] as string;
-      const apiKey = e[cfg.apiKeyKey] as string;
-      const endpoint = e[cfg.endpointKey] as string | undefined;
+  const entries: ProviderEntry[] = [];
 
-      if (providerName === "google") {
-        return {
-          provider: new GeminiProvider({ apiKey, model, endpoint, timeoutMs: TIMEOUT_MS, label: cfg.label }),
-          name: `google/${model}`,
-        };
-      }
+  for (const cfg of MODEL_CONFIGS) {
+    const providerName = e[cfg.providerKey] as string;
+    // Arena 档位允许 AI_<n>_API_KEY 留空、统一复用 ARENA_API_KEY；其余 Provider
+    // 只读自己的档位 Key，避免把 Arena 的 Key 误发给 OpenAI / Gemini
+    const apiKey =
+      (e[cfg.apiKeyKey] as string | undefined) || (providerName === ARENA_PROVIDER ? env.ARENA_API_KEY : "");
+    // Key 为空的档位继续静默跳过，语义与改动前一致
+    if (!apiKey) continue;
 
-      return {
+    if (providerName === ARENA_PROVIDER) {
+      // Arena 的模型与端点不走 AI_<n>_MODEL / AI_<n>_ENDPOINT：
+      // 这两者的默认值分别是 gpt-4o 与 api.openai.com，套用会请求错误的模型
+      entries.push({
         provider: new OpenAICompatibleProvider({
-          providerName,
-          model,
+          providerName: ARENA_PROVIDER,
+          model: env.ARENA_MODEL,
           apiKey,
-          endpoint,
+          endpoint: env.ARENA_ENDPOINT,
           timeoutMs: TIMEOUT_MS,
           label: cfg.label,
           disableReasoning: env.AI_DISABLE_REASONING,
         }),
-        name: `${providerName}/${model}`,
-      };
+        name: `${ARENA_PROVIDER}/${env.ARENA_MODEL}`,
+      });
+      continue;
+    }
+
+    const model = e[cfg.modelKey] as string;
+    const endpoint = e[cfg.endpointKey] as string | undefined;
+
+    if (providerName === "google") {
+      entries.push({
+        provider: new GeminiProvider({ apiKey, model, endpoint, timeoutMs: TIMEOUT_MS, label: cfg.label }),
+        name: `google/${model}`,
+      });
+      continue;
+    }
+
+    entries.push({
+      provider: new OpenAICompatibleProvider({
+        providerName,
+        model,
+        apiKey,
+        endpoint,
+        timeoutMs: TIMEOUT_MS,
+        label: cfg.label,
+        disableReasoning: env.AI_DISABLE_REASONING,
+      }),
+      name: `${providerName}/${model}`,
     });
+  }
+
+  return entries;
 }
 
 // ----------------------------------------------------------------

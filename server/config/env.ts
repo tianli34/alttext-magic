@@ -183,6 +183,17 @@ const envSchema = z.object({
   AI_8th_API_KEY: z.string().default(""),
   AI_8th_ENDPOINT: z.string().url().optional(),
 
+  // ── Arena（OpenAI 兼容网关）────────────────────────────
+  // 把某一档的 AI_<n>_PROVIDER 设为 arena 即走 Arena；该档的
+  // AI_<n>_API_KEY 留空时回退到 ARENA_API_KEY，避免同一把 Key 重复填写。
+  // Arena 的端点与模型统一由 ARENA_ENDPOINT / ARENA_MODEL 控制：
+  // 不复用 AI_<n>_ENDPOINT / AI_<n>_MODEL，因为后者的默认值是
+  // https://api.openai.com 与 gpt-4o，直接套用会打到错误的模型。
+  ARENA_API_KEY: z.string().default(""),
+  // 不带 /v1 后缀：OpenAICompatibleProvider 会自行拼接 /v1/chat/completions
+  ARENA_ENDPOINT: z.string().url().default("https://api.arena.ai"),
+  ARENA_MODEL: z.string().min(1).default("arena-auto"),
+
   // ── Timezone ───────────────────────────────────────────
   // Node.js 运行时时区，影响 Date 序列化与 pino 日志时间戳。服务端应使用 UTC。
   TZ: z.string().default("UTC"),

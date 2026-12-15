@@ -16,6 +16,7 @@
 
 - 本地依赖: `docker compose up -d` (PG 18 + Redis 8 + pgAdmin)
 - `dev:web` 实际由 `shopify.web.toml` 驱动: predev 自动 `prisma generate`, dev 自动 `prisma migrate deploy`
+- AI 生成走 OpenAI 兼容端点；接 Arena 时设 `AI_PRIMARY_PROVIDER=arena` + `ARENA_API_KEY`（端点、模型与 Key 回退规则见 `docs/Arena API 接入.md`）
 
 ## 测试
 
