@@ -42,6 +42,7 @@ function isOpenRouterEndpoint(endpoint: string): boolean {
 
 interface OpenAIChatResponse {
   choices: Array<{
+    finish_reason?: string | null;
     message: {
       content: string | null;
     };
@@ -113,8 +114,10 @@ export class OpenAICompatibleProvider implements AIProvider {
           ],
         },
       ],
-      max_tokens: 300,
-      temperature: 0.3,
+      // max_tokens 需容纳模型隐藏推理 token（实测 Arena 的 claude-haiku-5-5
+      // 每次生成会先消耗 200~300 reasoning token，300 上限会把正文截成半句）；
+      // 不传 temperature：gpt-6-luna 对 temperature 返回 400 unsupported_parameter。
+      max_tokens: 1024,
       ...(reasoningDisabled ? { reasoning: { enabled: false } } : {}),
     });
 
@@ -214,6 +217,30 @@ export class OpenAICompatibleProvider implements AIProvider {
             throw new AIGenerationError(
               `[${providerName}] 响应格式异常（无法解析 JSON）`,
               err,
+              [record],
+            );
+          }
+
+          // finish_reason=length 表示输出撞上 max_tokens 被硬截断，正文往往是半句
+          // （如 "Pink ribbed knit underwear with"）。必须判失败交给降级链重试，
+          // 不能当成功写入，否则半句话会被直接发布到 Shopify。
+          const finishReason = data.choices?.[0]?.finish_reason;
+          if (finishReason === "length") {
+            if (raceSettled) return undefined as unknown as GenerateAltResult;
+            const now = Date.now();
+            const durationMs = now - start;
+            const endStr = localTimestamp(new Date(now));
+            log.warn({ event: "provider.call.failed", modelName, startTime: startStr, endTime: endStr, durationMs, reason: "truncated_by_max_tokens" }, `[${this.tierLabel}] AI 模型调用失败（输出被 max_tokens 截断）`);
+            const record: ModelCallRecord = {
+              modelName,
+              durationMs,
+              status: "FAILED",
+              failureOrigin: "SERVER",
+              errorMessage: "输出被 max_tokens 截断（finish_reason=length）",
+            };
+            throw new AIGenerationError(
+              `[${providerName}] 输出被 max_tokens 截断`,
+              undefined,
               [record],
             );
           }

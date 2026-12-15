@@ -55,10 +55,22 @@ interface FetchCall {
 const calls: FetchCall[] = [];
 const originalFetch = globalThis.fetch;
 
+// 模拟下一次响应的 finish_reason：设为 "length" 时返回半句文本并消耗一次
+let pendingFinishReason: string | null = null;
+
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   calls.push({ url: String(input), init });
+  if (pendingFinishReason === "length") {
+    pendingFinishReason = null;
+    return new Response(
+      JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: "Pink ribbed knit underwear with" } }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }
   return new Response(
-    JSON.stringify({ choices: [{ message: { content: "A pair of blue running shoes" } }] }),
+    JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "A pair of blue running shoes" } }] }),
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
 }) as typeof fetch;
@@ -66,7 +78,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promis
 const BASE_REQUEST = {
   imageUrl: "https://cdn.example.com/products/blue-running-shoes.jpg",
   contextSnapshot: { resourceType: "PRODUCT", resourceTitle: "Blue Runner" },
-  contextMode: 0 as AltDraftContextMode,
+  contextMode: 0 as unknown as AltDraftContextMode,
 };
 
 function assertRequest(call: FetchCall | undefined, label: string): { model?: string } {
@@ -121,11 +133,52 @@ async function testArenaDefaultModelFallback(): Promise<void> {
   assertEqual(result.modelUsed, "arena/arena-auto", "modelUsed 回退 ARENA_MODEL");
 }
 
+async function testRequestBodySupportsReasoningBudget(): Promise<void> {
+  console.log("\n--- 测试 4: 请求体不含 temperature 且 max_tokens 足够容纳推理 ---");
+  env.AI_PRIMARY_PROVIDER = "arena";
+  process.env.AI_PRIMARY_MODEL = "gpt-6-luna";
+  env.ARENA_MODEL = "arena-auto";
+  calls.length = 0;
+
+  const service = new AIGatewayService();
+  await service.generateAlt(BASE_REQUEST);
+  const body = JSON.parse(String(calls[0]?.init?.body)) as Record<string, unknown>;
+
+  assertTrue(!("temperature" in body), "请求体不含 temperature（gpt-6-luna 不支持该参数）");
+  assertEqual(body.max_tokens, 1024, "max_tokens 提升至 1024 以容纳推理 token");
+}
+
+async function testTruncatedOutputFallsBack(): Promise<void> {
+  console.log("\n--- 测试 5: finish_reason=length 的半句输出判失败并降级 ---");
+  env.AI_PRIMARY_PROVIDER = "arena";
+  env.AI_PRIMARY_API_KEY = "";
+  process.env.AI_PRIMARY_MODEL = "gpt-6-luna";
+  env.AI_2nd_PROVIDER = "arena";
+  env.AI_2nd_API_KEY = "";
+  process.env.AI_2nd_MODEL = "claude-haiku-5-5";
+  calls.length = 0;
+  pendingFinishReason = "length";
+
+  const service = new AIGatewayService();
+  const result = await service.generateAlt(BASE_REQUEST);
+
+  assertEqual(calls.length, 2, "主模型被截断后切换到副模型重试");
+  assertEqual(result.modelUsed, "arena/claude-haiku-5-5", "采用副模型的完整输出");
+  assertEqual(result.altText, "A pair of blue running shoes", "不落库半句文本");
+  assertEqual(result.modelCalls[0]?.status, "FAILED", "被截断的主模型调用记为失败");
+  assertTrue(
+    (result.modelCalls[0]?.errorMessage ?? "").includes("finish_reason=length"),
+    "失败原因标明截断",
+  );
+}
+
 async function run(): Promise<void> {
   try {
     await testPrimaryModelOverride();
     await testFallbackSlotModelOverride();
     await testArenaDefaultModelFallback();
+    await testRequestBodySupportsReasoningBudget();
+    await testTruncatedOutputFallsBack();
   } finally {
     globalThis.fetch = originalFetch;
   }
