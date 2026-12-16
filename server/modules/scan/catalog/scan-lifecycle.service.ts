@@ -46,13 +46,24 @@ export async function reconcileScanJobLifecycle(input: {
     return result;
   }
 
-  await setScanProgressStatus(input.scanJobId, result.status);
-
   if (result.status === "FAILED") {
+    await setScanProgressStatus(input.scanJobId, result.status);
     await releaseLockByType(input.shopId, "SCAN");
     return result;
   }
 
+  // 终态（done/SUCCESS）必须等 publish 把结果写入正式表之后才能上报：
+  // scan_job.status 在这里已经是 SUCCESS/PARTIAL_SUCCESS，但 candidate_group_projection
+  // 尚未更新。若此处调用 setScanProgressStatus(status) 会把 Redis phase 写成 done，
+  // 前端立刻结束扫描态并拉取仪表盘，读到空/旧投影（首轮扫描即显示「暂无统计数据」），
+  // 且之后不再轮询刷新（2026-12-16 生产复现：finalize 04:42:49.671 写 done，
+  // publish 04:42:53.823 才写 done）。这里只推进到非终态的 publish 阶段，
+  // 终态由 executePublishScan 在发布成功后写入。
+  await updateScanProgressPhase(
+    input.scanJobId,
+    SCAN_PHASE.PUBLISH,
+    "正在发布扫描结果…",
+  );
   await enqueuePublishScanResult(input);
   return result;
 }

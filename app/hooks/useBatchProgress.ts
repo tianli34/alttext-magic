@@ -17,6 +17,10 @@ import {
   extractResponseError,
   parseJsonResponse,
 } from "../lib/http-error";
+import {
+  isTerminalScanJobStatus,
+  resolveTerminalPhaseFromJobStatus,
+} from "../lib/scan-terminal";
 import { useT } from "../i18n/provider";
 
 /**
@@ -34,21 +38,7 @@ function isTerminalPhase(phase: string | null | undefined): boolean {
   return phase === "done" || phase === "failed";
 }
 
-function isTerminalJobStatus(status: string | null | undefined): boolean {
-  return status === "SUCCESS" || status === "PARTIAL_SUCCESS" || status === "FAILED";
-}
-
-function resolveTerminalPhaseFromJobStatus(status: string | null | undefined): string {
-  if (status === "FAILED") {
-    return "failed";
-  }
-
-  if (status === "SUCCESS" || status === "PARTIAL_SUCCESS") {
-    return "done";
-  }
-
-  return "";
-}
+// 终态判定见 app/lib/scan-terminal.ts：SUCCESS/PARTIAL_SUCCESS 需 publish 完成才算终态
 
 /** 将剩余秒数格式化的职责已移到展示层（组件按语言处理） */
 
@@ -150,7 +140,11 @@ export function useBatchProgress(
 
   // 4. 进度百分比的相关派生量在下方统一计算（effectiveXxx 一组）
   const jobStatus = scanStatus?.scanJob?.status ?? null;
-  const fallbackTerminalPhase = resolveTerminalPhaseFromJobStatus(jobStatus);
+  const publishStatus = scanStatus?.scanJob?.publishStatus ?? null;
+  const fallbackTerminalPhase = resolveTerminalPhaseFromJobStatus(
+    jobStatus,
+    publishStatus,
+  );
 
   // 7. 重新扫描（返回新的 scanJobId 供调用方导航到进度页）
   const handleRescan = useCallback(async (): Promise<string | null> => {
@@ -201,7 +195,8 @@ export function useBatchProgress(
 const effectiveProgress = progress ?? scanStatus?.progress ?? null;
 const effectivePhase = effectiveProgress?.phase ?? fallbackTerminalPhase;
 const effectiveIsTerminal =
-  isTerminalPhase(effectivePhase) || isTerminalJobStatus(jobStatus);
+  isTerminalPhase(effectivePhase) ||
+  isTerminalScanJobStatus(jobStatus, publishStatus);
 const effectiveIsScanning = !!scanJobId && !effectiveIsTerminal;
 
 // 图片级百分比（原料：媒体图数），仅当已知总数时有效

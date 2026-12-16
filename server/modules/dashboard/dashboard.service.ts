@@ -3,7 +3,12 @@
  * Purpose: Dashboard 聚合服务 —— 基于已发布的 candidate_group_projection
  *          返回当前 effective_read_scope_flags 内的分组统计。
  */
-import { CandidateGroupType, Prisma, ScanJobStatus } from "@prisma/client";
+import {
+  CandidateGroupType,
+  Prisma,
+  ScanJobPublishStatus,
+  ScanJobStatus,
+} from "@prisma/client";
 import {
   listEnabledScopeFlags,
   normalizeScopeFlagState,
@@ -15,6 +20,9 @@ import type { ScanScopeFlags } from "../shop/shop.types";
 import type { DashboardData, DashboardGroupStats } from "./dashboard.types";
 
 const logger = createLogger({ module: "dashboard-service" });
+
+/** 已 finalize 但 publish 仍 PENDING 的 scan_job 视为进行中的时间窗（与 api.dashboard.process 一致） */
+const ACTIVE_SCAN_WINDOW_MS = 30 * 60 * 1000;
 
 interface DashboardShopRow {
   scanScopeFlags: unknown;
@@ -143,16 +151,29 @@ const prismaDashboardDataAccess: DashboardDataAccess = {
   },
 
   async getActiveScanJobId(shopId) {
-    const runningJob = await prisma.scanJob.findFirst({
+    // status 在 derive 结束时就变为 SUCCESS/PARTIAL_SUCCESS，但结果要等 publish
+    // 写入 candidate_group_projection 后才可读；publish 期间（publishStatus=PENDING）
+    // 仍应视为扫描进行中，让刷新后的页面重新接上进度流而不是展示空/旧统计。
+    // 时间窗与 api.dashboard.process 一致，避免历史卡死的 PENDING 记录永久占位。
+    const activeJob = await prisma.scanJob.findFirst({
       where: {
         shopId,
-        status: ScanJobStatus.RUNNING,
+        OR: [
+          { status: ScanJobStatus.RUNNING },
+          {
+            status: {
+              in: [ScanJobStatus.SUCCESS, ScanJobStatus.PARTIAL_SUCCESS],
+            },
+            publishStatus: ScanJobPublishStatus.PENDING,
+            startedAt: { gte: new Date(Date.now() - ACTIVE_SCAN_WINDOW_MS) },
+          },
+        ],
       },
       select: { id: true },
       orderBy: { startedAt: "desc" },
     });
 
-    return runningJob?.id ?? null;
+    return activeJob?.id ?? null;
   },
 };
 
