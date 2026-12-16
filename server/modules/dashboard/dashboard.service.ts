@@ -17,12 +17,10 @@ import prisma from "../../db/prisma.server";
 import { createLogger } from "../../utils/logger";
 import { computeEffectiveReadScopeFlags } from "../shop/scope.service";
 import type { ScanScopeFlags } from "../shop/shop.types";
+import { PUBLISH_ACTIVE_WINDOW_MS } from "../scan/scan.constants";
 import type { DashboardData, DashboardGroupStats } from "./dashboard.types";
 
 const logger = createLogger({ module: "dashboard-service" });
-
-/** 已 finalize 但 publish 仍 PENDING 的 scan_job 视为进行中的时间窗（与 api.dashboard.process 一致） */
-const ACTIVE_SCAN_WINDOW_MS = 30 * 60 * 1000;
 
 interface DashboardShopRow {
   scanScopeFlags: unknown;
@@ -154,7 +152,13 @@ const prismaDashboardDataAccess: DashboardDataAccess = {
     // status 在 derive 结束时就变为 SUCCESS/PARTIAL_SUCCESS，但结果要等 publish
     // 写入 candidate_group_projection 后才可读；publish 期间（publishStatus=PENDING）
     // 仍应视为扫描进行中，让刷新后的页面重新接上进度流而不是展示空/旧统计。
-    // 时间窗与 api.dashboard.process 一致，避免历史卡死的 PENDING 记录永久占位。
+    //
+    // 时间窗从 finishedAt 起算且只覆盖 PUBLISH_ACTIVE_WINDOW_MS（5 分钟）：
+    // 曾经用 30 分钟窗口时，worker 被 OOM 杀导致 publish 任务 stalled 失败后，
+    // scan_job 永久停在 SUCCESS+PENDING，页面刷新后会被当成「扫描中」长达半小时
+    // （2026-12-16 生产复现：04:32 的僵尸任务让 04:58 的刷新一直停在扫描中）。
+    // 超窗僵尸任务交给 publish-reaper 收敛；error 非空说明发布已明确失败，不算进行中。
+    const pendingPublishCutoff = new Date(Date.now() - PUBLISH_ACTIVE_WINDOW_MS);
     const activeJob = await prisma.scanJob.findFirst({
       where: {
         shopId,
@@ -165,7 +169,8 @@ const prismaDashboardDataAccess: DashboardDataAccess = {
               in: [ScanJobStatus.SUCCESS, ScanJobStatus.PARTIAL_SUCCESS],
             },
             publishStatus: ScanJobPublishStatus.PENDING,
-            startedAt: { gte: new Date(Date.now() - ACTIVE_SCAN_WINDOW_MS) },
+            error: null,
+            finishedAt: { gte: pendingPublishCutoff },
           },
         ],
       },

@@ -16,6 +16,17 @@ export const SCAN_PROGRESS_TTL_SECONDS = 24 * 60 * 60;
 export const RUNNING_SCAN_STALE_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
+ * 已 finalize（status=SUCCESS/PARTIAL_SUCCESS）但 publishStatus=PENDING 时，
+ * 视为「发布仍在进行中」的时间窗。
+ *
+ * 超过该窗口仍为 PENDING 说明发布作业已中断（例如 worker 被 OOM 杀、
+ * BullMQ 将任务判为 stalled），由 publish-reaper 接管：重排队或标记为
+ * NOT_PUBLISHED。仪表盘与一键处理据此判定是否展示扫描态/阻塞操作，
+ * 避免历史残留的 PENDING 记录让页面永久停在「扫描中」。
+ */
+export const PUBLISH_ACTIVE_WINDOW_MS = 5 * 60 * 1000;
+
+/**
  * 扫描进度阶段枚举。
  * Worker 在关键阶段写 Redis phase 字段，前端通过 SSE 实时读取。
  */

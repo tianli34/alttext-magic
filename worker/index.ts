@@ -94,6 +94,10 @@ import {
   DEFAULT_DISCOVERY_PROGRESS_INTERVAL_MS,
   runDiscoveryProgressPollOnce,
 } from "./schedulers/discovery-progress.scheduler.js";
+import {
+  DEFAULT_PUBLISH_REAPER_INTERVAL_MS,
+  runPublishReaperOnce,
+} from "./schedulers/publish-reaper.scheduler.js";
 import { withJobLogger } from "./utils/job-logger.js";
 import { writeScanLog } from "./utils/scan-run-logger.js";
 
@@ -170,6 +174,29 @@ const discoveryProgressInterval = setInterval(() => {
 }, DEFAULT_DISCOVERY_PROGRESS_INTERVAL_MS);
 
 discoveryProgressInterval.unref();
+
+// ---- publish-reaper：每分钟收敛 publish 停留在 PENDING 的僵尸 scan_job ----
+// worker 被 OOM 杀掉时 BullMQ 会把 publish 任务判为 stalled 失败且不重试，
+// scan_job 会永远停在 SUCCESS+PENDING、Redis phase 停在 publish，前端刷新后
+// 一直显示「扫描中」。这里重排或标记收敛，保证页面能退出扫描态。
+let publishReaperRunning = false;
+
+const publishReaperInterval = setInterval(() => {
+  if (publishReaperRunning) {
+    return;
+  }
+
+  publishReaperRunning = true;
+  void runPublishReaperOnce()
+    .catch((error: unknown) => {
+      logger.error({ err: error }, "publish-reaper-scheduler.failed");
+    })
+    .finally(() => {
+      publishReaperRunning = false;
+    });
+}, DEFAULT_PUBLISH_REAPER_INTERVAL_MS);
+
+publishReaperInterval.unref();
 
 // ---- 存储水位采样：启动即采一次，之后每 10 分钟一次 ----
 // 水位快照写 Redis（ops:storage:watermark），web 侧 /api/scan/start 读它做 95% 熔断。
@@ -1100,6 +1127,7 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(scanTimeoutSweepInterval);
   clearInterval(bulkAttemptReaperInterval);
   clearInterval(discoveryProgressInterval);
+  clearInterval(publishReaperInterval);
   await Promise.all([
     webhookWorker.close(),
     scanStartWorker.close(),
