@@ -111,11 +111,30 @@ export function I18nProvider({ locale: initialLocale, children }: I18nProviderPr
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
+/**
+ * 静态语言 Provider：用于非 embedded 的预览路由。
+ * 不读取 App Bridge，仅提供固定语言与翻译函数，避免预览页依赖 Shopify 全局对象。
+ */
+export function StaticI18nProvider({ locale, children }: I18nProviderProps) {
+  const value = useMemo<I18nContextValue>(
+    () => ({ locale, t: createTranslator(locale) }),
+    [locale],
+  );
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+    }
+  }, [locale]);
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
 /** 读取语言上下文；未包裹 Provider 时直接报错，避免静默显示 key */
 export function useI18n(): I18nContextValue {
   const context = useContext(I18nContext);
   if (!context) {
-    throw new Error("useI18n 必须在 I18nProvider 内使用");
+    throw new Error("useI18n 必须在 I18nProvider 或 StaticI18nProvider 内使用");
   }
   return context;
 }

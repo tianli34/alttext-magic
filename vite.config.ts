@@ -16,6 +16,8 @@ if (
 
 const host = new URL(process.env.SHOPIFY_APP_URL || "http://localhost")
   .hostname;
+const isArenaPreview =
+  process.env.ARENA_PREVIEW === "1" && process.env.NODE_ENV !== "production";
 
 let hmrConfig;
 if (host === "localhost") {
@@ -36,12 +38,14 @@ if (host === "localhost") {
 
 export default defineConfig({
   server: {
-    allowedHosts: [host],
+    // Arena 预览地址使用动态 e2b.app 主机名，仅在显式预览模式放行。
+    allowedHosts: isArenaPreview ? true : [host],
     cors: {
       preflightContinue: true,
     },
     port: Number(process.env.PORT || 3222),
-    hmr: hmrConfig,
+    // 动态预览主机无法预先配置 HMR 地址，关闭 HMR 不影响页面渲染。
+    hmr: isArenaPreview ? false : hmrConfig,
     fs: {
       allow: ["app", "node_modules",'./shared'],
     },

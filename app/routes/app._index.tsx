@@ -5,7 +5,7 @@
  *          扫描入口与重新扫描按钮（扫描进度统一由环形图 + 增量反馈卡呈现）。
  */
 import type { LoaderFunctionArgs } from "react-router";
-import { redirect, useLoaderData, useLocation, useNavigate } from "react-router";
+import { redirect, useLoaderData } from "react-router";
 import { useState, useEffect, useCallback } from "react";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
@@ -50,8 +50,6 @@ import styles from "../components/dashboard/DashboardHome.module.css";
 
 /** Loader 返回数据类型 */
 interface DashboardLoaderData {
-  /** 是否需要确认说明页 */
-  needsNoticeAck: boolean;
   /** [TEMP-DEVTOOLS] 当前店铺是否放开临时工具（生产构建下用于决定面板是否渲染） */
   devToolsEnabled: boolean;
 }
@@ -100,8 +98,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
   const bootstrap = await getBootstrapData(shop.id);
 
+  // 首次打开直接进入说明页，避免 Dashboard 中间卡片增加一次点击。
+  if (bootstrap.needsNoticeAck) {
+    throw redirect(`/app/onboarding${requestUrl.search}`);
+  }
+
   return Response.json({
-    needsNoticeAck: bootstrap.needsNoticeAck,
     // 按店铺判定：本机开发全开，生产只放开 DEV_TOOLS_SHOPS 里的店
     devToolsEnabled: isDevToolsEnabled(shopDomain),
   });
@@ -112,49 +114,6 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 /* ------------------------------------------------------------------ */
 
 export default function AppDashboardPage() {
-  const t = useT();
-  const loaderData = useLoaderData<typeof loader>();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const data = loaderData as DashboardLoaderData;
-
-  // 需要确认说明页 → 跳转 onboarding
-  if (data.needsNoticeAck) {
-    return (
-      <s-page heading={t("dashboard.firstScanTitle")}>
-        <s-section>
-          {/* shell 提供 --ad-* 设计令牌与入场动效，notice 卡的渐变/描边依赖它 */}
-          <div className={styles.shell}>
-            <div className={styles.noticeWrap}>
-              <div className={styles.noticeCard}>
-                {/* 装饰层：与 Hero 同源的极光与顶部渐变条 */}
-                <span className={styles.heroAura} aria-hidden="true" />
-                <span className={styles.heroTopbar} aria-hidden="true" />
-                <BrandMark size={44} className={styles.noticeMark} />
-                <p className={styles.noticeTitle}>{t("dashboard.getStarted")}</p>
-                <p className={styles.noticeHeadline}>
-                  {t("dashboard.needNoticeAck")}
-                </p>
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.btnPrimary}`}
-                  onClick={() =>
-                    navigate({
-                      pathname: "/app/onboarding",
-                      search: location.search,
-                    })
-                  }
-                >
-                  {t("dashboard.goConfirm")}
-                </button>
-              </div>
-            </div>
-          </div>
-        </s-section>
-      </s-page>
-    );
-  }
-
   return <DashboardContent />;
 }
 

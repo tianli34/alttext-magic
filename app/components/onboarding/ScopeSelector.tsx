@@ -95,8 +95,6 @@ export function ScopeSelector({
   const enabledCount = SCOPE_FLAG_ORDER.filter(
     (flag) => scopeFlags[flag],
   ).length;
-  const hasAnySelected = enabledCount > 0;
-
   return (
     <s-box padding="base" borderWidth="base" borderRadius="base">
       <s-stack direction="block" gap="base">
@@ -176,12 +174,6 @@ export function ScopeSelector({
           ))}
         </s-stack>
 
-        {/* 未选择任何 scope 时的提示 */}
-        {!hasAnySelected && (
-          <s-box padding="small" background="subdued" borderRadius="base">
-            <s-text tone="warning">{t("onboarding.scope.required")}</s-text>
-          </s-box>
-        )}
       </s-stack>
     </s-box>
   );

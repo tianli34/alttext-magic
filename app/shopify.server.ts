@@ -9,6 +9,18 @@ import prisma from "./db.server";
 import { persistOfflineShopSession, fetchAndSaveShopTimezone } from "../server/modules/shop/shop.service";
 import { bootstrapShopBilling } from "../server/modules/billing/bootstrap-shop-billing.server";
 
+const isPreview =
+  process.env.ARENA_PREVIEW === "1" && process.env.NODE_ENV !== "production";
+
+// 独立预览不连接数据库；正式模式仍使用 Prisma Session storage。
+const previewSessionStorage = {
+  storeSession: async () => true,
+  loadSession: async () => undefined,
+  deleteSession: async () => true,
+  deleteSessions: async () => true,
+  findSessionsByShop: async () => [],
+};
+
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
@@ -16,7 +28,9 @@ const shopify = shopifyApp({
   scopes: process.env.SCOPES?.split(","),
   appUrl: process.env.SHOPIFY_APP_URL || "https://localhost:3222",
   authPathPrefix: "/auth",
-  sessionStorage: new PrismaSessionStorage(prisma, {tableName: "Session"}),
+  sessionStorage: isPreview
+    ? previewSessionStorage
+    : new PrismaSessionStorage(prisma, { tableName: "Session" }),
   distribution: AppDistribution.AppStore,
   future: {
     expiringOfflineAccessTokens: true,

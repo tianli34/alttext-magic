@@ -454,11 +454,20 @@ export const en = {
   "onboarding.submit": "Start scan",
   "onboarding.submitting": "Starting...",
   "onboarding.creatingJob": "Creating scan task. Please wait...",
+  "onboarding.actionHint": "Please confirm the notice and select at least one image type.",
+  "onboarding.submitWithScope": "Start scan ({count} image types)",
+  "onboarding.previewMode":
+    "Development preview: you can review the notice and scope options, but no scan will be started.",
   "onboarding.error.notAcknowledged":
     "Please read and confirm the notice above before starting the scan.",
   "onboarding.error.noScope": "Select at least one image type.",
   "onboarding.table.imageType": "Image type",
   "onboarding.table.description": "Description",
+  "onboarding.notice.summaryHeading": "What this scan will do",
+  "onboarding.notice.summaryIntro":
+    "We will read the image types you select and the necessary store information to identify missing alt text. Scanning does not use AI or write back to your store.",
+  "onboarding.notice.detailsSummary":
+    "View purposes, data retention and AI usage details",
   "onboarding.notice.scanIntro":
     "This scan will cover the following four types of image resources in your store:",
   "onboarding.notice.excluded":
