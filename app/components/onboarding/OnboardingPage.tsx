@@ -47,9 +47,12 @@ export function OnboardingPage() {
   // 错误信息
   const [error, setError] = useState<string | null>(null);
 
-  // 是否至少选择了一个 scope
-  const hasAnyScope = listEnabledScopeFlags(scopeFlags).length > 0;
+  const enabledScopeCount = listEnabledScopeFlags(scopeFlags).length;
+  const hasAnyScope = enabledScopeCount > 0;
   const canSubmit = !preview && acknowledged && hasAnyScope && !submitting;
+  const submitLabel = hasAnyScope
+    ? t("onboarding.submitWithScope", { count: enabledScopeCount })
+    : t("onboarding.submit");
   const submitButtonStyle: React.CSSProperties = {
     padding: "0.625rem 1rem",
     border: "none",
@@ -114,13 +117,10 @@ export function OnboardingPage() {
             </s-box>
           )}
 
-          {/* 扫描说明内容 */}
-          <ScanNotice
-            acknowledged={acknowledged}
-            onAcknowledgeChange={handleAcknowledgeChange}
-          />
+          {/* 简短摘要，详细条款默认折叠 */}
+          <ScanNotice />
 
-          {/* Scope 勾选器 */}
+          {/* 扫描范围只在这里统一展示和选择 */}
           <ScopeSelector
             scopeFlags={scopeFlags}
             onChange={handleScopeChange}
@@ -134,13 +134,42 @@ export function OnboardingPage() {
             </s-box>
           )}
 
-          {/* 校验提示 */}
+          {/* 确认与操作放在一起，避免用户在长页面底部迷失 */}
+          <s-box
+            padding="base"
+            borderWidth="base"
+            borderRadius="base"
+            background="strong"
+          >
+            <label
+              htmlFor="onboarding-notice-ack"
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: "0.5rem",
+                cursor: "pointer",
+              }}
+            >
+              <input
+                id="onboarding-notice-ack"
+                type="checkbox"
+                checked={acknowledged}
+                onChange={(event) =>
+                  handleAcknowledgeChange(event.target.checked)
+                }
+                style={{
+                  marginTop: "0.2rem",
+                  minWidth: "1rem",
+                  minHeight: "1rem",
+                }}
+              />
+              <s-text>{t("onboarding.notice.ack")}</s-text>
+            </label>
+          </s-box>
+
+          {/* 初始状态使用中性引导，不把未操作误呈现为错误 */}
           {!acknowledged && (
-            <s-box padding="small" background="strong" borderRadius="base">
-              <s-text tone="caution">
-                {t("onboarding.error.notAcknowledged")}
-              </s-text>
-            </s-box>
+            <s-text tone="neutral">{t("onboarding.actionHint")}</s-text>
           )}
           {acknowledged && !hasAnyScope && (
             <s-box padding="small" background="strong" borderRadius="base">
@@ -153,10 +182,10 @@ export function OnboardingPage() {
               type="button"
               onClick={handleSubmit}
               disabled={!canSubmit}
-              aria-label={t("onboarding.submit")}
+              aria-label={submitLabel}
               style={submitButtonStyle}
             >
-              {submitting ? t("onboarding.submitting") : t("onboarding.submit")}
+              {submitting ? t("onboarding.submitting") : submitLabel}
             </button>
             {submitting && (
               <s-text tone="neutral">{t("onboarding.creatingJob")}</s-text>
