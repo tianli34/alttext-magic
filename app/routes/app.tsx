@@ -6,7 +6,6 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { Outlet, useLoaderData, useLocation, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { AppProvider } from "@shopify/shopify-app-react-router/react";
 
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
@@ -14,6 +13,9 @@ import { TimezoneProvider } from "../lib/timezone";
 import { buildAppPath } from "../lib/app-navigation";
 import { getLocaleFromRequest } from "../i18n/locale.server";
 import { I18nProvider, useT } from "../i18n/provider";
+// 官方 AppProvider 渲染的是解析阻塞的 polaris.js，会推迟正文首绘（拖 LCP）；
+// 改用本仓库的 AppRuntime（同款脚本、defer 非阻塞），见其文件头注释。
+import { AppRuntime } from "../components/common/AppRuntime";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -48,7 +50,7 @@ export default function App() {
   } = useLoaderData<typeof loader>();
 
   return (
-    <AppProvider embedded apiKey={apiKey}>
+    <AppRuntime embedded apiKey={apiKey}>
       <I18nProvider locale={locale}>
         <TimezoneProvider timezone={timezone}>
           <AppNav
@@ -60,7 +62,7 @@ export default function App() {
           <Outlet />
         </TimezoneProvider>
       </I18nProvider>
-    </AppProvider>
+    </AppRuntime>
   );
 }
 

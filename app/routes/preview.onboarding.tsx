@@ -3,9 +3,9 @@
  * Purpose: 首次扫描说明页的独立开发预览入口。
  *          复用正式路由的页面组件，但不执行 Shopify 鉴权、数据库查询或扫描提交。
  */
-import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { OnboardingPage } from "../components/onboarding/OnboardingPage";
 import { StaticI18nProvider } from "../i18n/provider";
+import { AppRuntime } from "../components/common/AppRuntime";
 import { DEFAULT_SCOPE_FLAG_STATE } from "../lib/scope-utils";
 import { SCAN_NOTICE_VERSION } from "../../shared/constants";
 
@@ -27,10 +27,10 @@ export const loader = () => {
 
 export default function PreviewOnboardingRoute() {
   return (
-    <AppProvider embedded={false}>
+    <AppRuntime embedded={false}>
       <StaticI18nProvider locale="zh-CN">
         <OnboardingPage />
       </StaticI18nProvider>
-    </AppProvider>
+    </AppRuntime>
   );
 }
