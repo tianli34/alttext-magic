@@ -49,35 +49,28 @@ export function OnboardingPage() {
 
   const enabledScopeCount = listEnabledScopeFlags(scopeFlags).length;
   const hasAnyScope = enabledScopeCount > 0;
-  const canSubmit = !preview && acknowledged && hasAnyScope && !submitting;
+  const canSubmit = acknowledged && hasAnyScope && !submitting;
   const submitLabel = hasAnyScope
     ? t("onboarding.submitWithScope", { count: enabledScopeCount })
     : t("onboarding.submit");
-  const submitButtonStyle: React.CSSProperties = {
-    padding: "0.625rem 1rem",
-    border: "none",
-    borderRadius: "0.75rem",
-    background: canSubmit
-      ? "var(--p-color-bg-fill-brand)"
-      : "var(--p-color-bg-fill-disabled)",
-    color: canSubmit
-      ? "var(--p-color-text-brand-on-bg-fill)"
-      : "var(--p-color-text-disabled)",
-    font: "inherit",
-    fontWeight: 600,
-    cursor: canSubmit ? "pointer" : "not-allowed",
-  };
-
   const handleScopeChange = useCallback((flags: ScopeFlagState) => {
     setScopeFlags(flags);
+    setError(null);
   }, []);
 
   const handleAcknowledgeChange = useCallback((ack: boolean) => {
     setAcknowledged(ack);
+    setError(null);
   }, []);
 
   const handleSubmit = useCallback(async () => {
     if (!canSubmit) return;
+
+    // 预览仅展示可点击状态，不调用真实扫描接口。
+    if (preview) {
+      setError(t("onboarding.previewMode"));
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -105,7 +98,15 @@ export function OnboardingPage() {
       setError(t("common.networkError"));
       setSubmitting(false);
     }
-  }, [canSubmit, scopeFlags, noticeVersion, navigate, location.search, t]);
+  }, [
+    canSubmit,
+    preview,
+    scopeFlags,
+    noticeVersion,
+    navigate,
+    location.search,
+    t,
+  ]);
 
   return (
     <s-page heading={t("onboarding.title")}>
@@ -130,7 +131,7 @@ export function OnboardingPage() {
           {/* 错误信息 */}
           {error && (
             <s-box padding="small" background="strong" borderRadius="base">
-              <s-text tone="critical">{error}</s-text>
+              <s-text tone={preview ? "neutral" : "critical"}>{error}</s-text>
             </s-box>
           )}
 
@@ -178,15 +179,14 @@ export function OnboardingPage() {
           )}
 
           <s-stack direction="inline" gap="base">
-            <button
-              type="button"
-              onClick={handleSubmit}
+            <s-button
+              variant="primary"
               disabled={!canSubmit}
-              aria-label={submitLabel}
-              style={submitButtonStyle}
+              onClick={() => void handleSubmit()}
+              accessibilityLabel={submitLabel}
             >
               {submitting ? t("onboarding.submitting") : submitLabel}
-            </button>
+            </s-button>
             {submitting && (
               <s-text tone="neutral">{t("onboarding.creatingJob")}</s-text>
             )}
