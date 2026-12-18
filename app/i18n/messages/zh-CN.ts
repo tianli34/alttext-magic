@@ -425,6 +425,7 @@ export const zhCN = {
   "onboarding.submit": "开始扫描",
   "onboarding.submitting": "正在启动...",
   "onboarding.creatingJob": "正在创建扫描任务，请稍候...",
+  "onboarding.previewMode": "开发预览模式：可以体验说明与扫描范围勾选，不会真实启动扫描。",
   "onboarding.error.notAcknowledged": "请先阅读并确认以上说明后再开始扫描。",
   "onboarding.error.noScope": "请至少选择一个图片类型。",
   "onboarding.table.imageType": "图片类型",

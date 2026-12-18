@@ -454,6 +454,8 @@ export const en = {
   "onboarding.submit": "Start scan",
   "onboarding.submitting": "Starting...",
   "onboarding.creatingJob": "Creating scan task. Please wait...",
+  "onboarding.previewMode":
+    "Development preview: you can review the notice and scope options, but no scan will be started.",
   "onboarding.error.notAcknowledged":
     "Please read and confirm the notice above before starting the scan.",
   "onboarding.error.noScope": "Select at least one image type.",
