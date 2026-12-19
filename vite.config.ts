@@ -16,8 +16,8 @@ if (
 
 const host = new URL(process.env.SHOPIFY_APP_URL || "http://localhost")
   .hostname;
-const isArenaPreview =
-  process.env.ARENA_PREVIEW === "1" && process.env.NODE_ENV !== "production";
+// 显式设置 ARENA_PREVIEW=1 即进入独立预览模式（不叠加 NODE_ENV 判断）。
+const isArenaPreview = process.env.ARENA_PREVIEW === "1";
 
 let hmrConfig;
 if (host === "localhost") {

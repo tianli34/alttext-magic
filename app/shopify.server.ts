@@ -9,8 +9,8 @@ import prisma from "./db.server";
 import { persistOfflineShopSession, fetchAndSaveShopTimezone } from "../server/modules/shop/shop.service";
 import { bootstrapShopBilling } from "../server/modules/billing/bootstrap-shop-billing.server";
 
-const isPreview =
-  process.env.ARENA_PREVIEW === "1" && process.env.NODE_ENV !== "production";
+// 独立预览只认显式 ARENA_PREVIEW=1（不叠加 NODE_ENV，兼容生产构建下运行的预览环境）。
+const isPreview = process.env.ARENA_PREVIEW === "1";
 
 // 独立预览不连接数据库；正式模式仍使用 Prisma Session storage。
 const previewSessionStorage = {
