@@ -13,12 +13,19 @@
  *   - CDN 可达时正文绘制被推迟到 polaris.js 完整下载之后，
  *     LCP 直接以该脚本的下载时长为下界，易超 2.5s 阈值。
  *
- * 改为 defer 后:
- *   - 解析不被脚本阻塞，SSR 正文一到即可首绘（LCP 候选立即产生）；
- *   - defer 脚本仍按文档顺序在解析完成后、DOMContentLoaded 之前执行，
- *     而 React Router 的 <Scripts />（entry.client）位于 body 末尾，
- *     因此 polaris.js / app-bridge.js 依旧先于 hydration 执行，
- *     自定义元素在 React 挂载前已定义，行为与原实现一致。
+ * 改为非阻塞后:
+ *   - 解析不被脚本阻塞，SSR 正文一到即可首绘（LCP 候选立即产生）。
+ *
+ * 为什么只有 polaris.js 可以加 defer，app-bridge.js 不行（2026-12-20 线上报错后修正）:
+ *   React Router 的 entry.client 输出为 <script type="module" async> —— async 模块
+ *   下载完就执行，不等文档解析结束；而 defer 脚本要等文档解析完成后才按顺序执行。
+ *   app-bridge.js 若加 defer，当本地 entry 模块先于 CDN 脚本就绪时，hydration 会先跑：
+ *   I18nProvider 在渲染期调用 useAppBridge()，此时 window.shopify 尚未定义，
+ *   直接抛出「The shopify global is not defined...」（报错栈落在 provider chunk）。
+ *   因此 app-bridge.js 必须保持解析阻塞（与官方 AppProvider 一致），确保
+ *   window.shopify 在 entry.client 执行前已写入；
+ *   polaris.js 仍可 defer（仅注册自定义元素，不参与 hydration 渲染期判断），
+ *   独立预览页 embedded=false 只加载 polaris.js，LCP 优化不受影响。
  *
  * 行为对齐说明（与官方 AppProvider 逐项对照）:
  *   - embedded && apiKey 时渲染 app-bridge.js（补 data-api-key）；
@@ -55,7 +62,8 @@ export function AppRuntime({
 
 /**
  * App Bridge 脚本 + shopify:navigate 转发。
- * 逻辑与官方 AppProvider 内部的 AppBridge 组件一致，仅增加 defer。
+ * 逻辑与官方 AppProvider 内部的 AppBridge 组件一致；脚本不能加 defer，
+ * 原因见文件头注释（会与 entry.client 的 async module 竞态）。
  */
 function AppBridgeScript({ apiKey }: { apiKey: string }) {
   const navigate = useNavigate();
@@ -73,5 +81,6 @@ function AppBridgeScript({ apiKey }: { apiKey: string }) {
     };
   }, [navigate]);
 
-  return <script src={APP_BRIDGE_SCRIPT_URL} data-api-key={apiKey} defer />;
+  // 解析阻塞：必须在 hydration 前写入 window.shopify（见文件头注释）
+  return <script src={APP_BRIDGE_SCRIPT_URL} data-api-key={apiKey} />;
 }
